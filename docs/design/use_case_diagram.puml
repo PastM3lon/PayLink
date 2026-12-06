@@ -23,7 +23,7 @@ rectangle "PayLink Backend" {
   usecase "Pay a bill" as UC_Pay
   usecase "Request refund" as UC_ReqRefund
 
-  ' --- Steps inside a payment ---
+  ' --- Payment processing ---
   usecase "Run fraud checks" as UC_Fraud
   usecase "Check payment velocity" as UC_Velocity
   usecase "Hold funds" as UC_Hold
@@ -53,6 +53,12 @@ rectangle "PayLink Backend" {
   usecase "Upgrade verification level" as UC_Upgrade
   usecase "View daily totals" as UC_Totals
   usecase "View audit log" as UC_Audit
+
+  note right of UC_Inquiry
+    Inquiry is separate from payment. Run a fresh inquiry only
+    for billers/services that support live inquiry; it applies
+    to one payment attempt. NetCo and top-ups do not use inquiry.
+  end note
 }
 
 ' Customer
@@ -84,7 +90,6 @@ Admin --> UC_Totals
 Admin --> UC_Audit
 
 ' Include / extend / generalization
-UC_Pay ..> UC_Inquiry : <<include>>
 UC_Pay ..> UC_Fraud : <<include>>
 UC_Pay ..> UC_Hold : <<include>>
 UC_Pay ..> UC_Submit : <<include>>
