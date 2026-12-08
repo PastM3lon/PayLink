@@ -1,0 +1,327 @@
+@startuml
+title PayLink - ER Diagram
+
+hide circle
+skinparam linetype ortho
+skinparam nodesep 40
+skinparam ranksep 60
+
+' ---------- Accounts and Wallet ----------
+entity "account" as account {
+  * id : uuid <<PK>>
+  --
+  * name : varchar
+  * email : varchar <<UK>>
+  * role : CUSTOMER | AGENT | SUPPORT | ADMIN
+  * verification_level : BASIC | VERIFIED
+  * blocked : boolean
+  blocked_until : datetime
+  block_reason : varchar
+  * created_at : datetime
+}
+
+entity "wallet" as wallet {
+  * id : uuid <<PK>>
+  --
+  * account_id : uuid <<FK, UK>>
+  * created_at : datetime
+}
+
+entity "ledger_entry" as ledger_entry {
+  * id : uuid <<PK>>
+  --
+  * wallet_id : uuid <<FK>>
+  payment_id : uuid <<FK>>
+  top_up_id : uuid <<FK>>
+  agent_id : uuid <<FK>>
+  * type : TOP_UP | HOLD | RELEASE | FINAL_CHARGE | FEE_INCOME | COMMISSION
+  * amount : decimal(19,2)
+  * reason : varchar
+  * created_at : datetime
+}
+
+' [T3] closed_at kept as the single timestamp for CHARGED and RELEASED
+entity "hold" as hold {
+  * id : uuid <<PK>>
+  --
+  * wallet_id : uuid <<FK>>
+  * payment_id : uuid <<FK, UK>>
+  * amount : decimal(19,2)
+  * status : ACTIVE | CHARGED | RELEASED
+  * created_at : datetime
+  closed_at : datetime
+}
+
+entity "top_up" as top_up {
+  * id : uuid <<PK>>
+  --
+  * wallet_id : uuid <<FK>>
+  agent_id : uuid <<FK>>
+  * amount : decimal(19,2)
+  * method : SIMULATED_CARD | AGENT_CASH
+  * idempotency_key : varchar
+  * request_fingerprint : varchar
+  * created_at : datetime
+}
+
+' ---------- Biller Catalog and Fees ----------
+entity "biller" as biller {
+  * id : uuid <<PK>>
+  --
+  * name : varchar <<UK>>
+  * protocol : REST_JSON | SOAP_XML | REST_JSON_ASYNC | BATCH_CSV
+  * active : boolean
+  * supports_live_inquiry : boolean
+  * supports_status_query : boolean
+  * is_asynchronous : boolean
+}
+
+entity "biller_service" as biller_service {
+  * id : uuid <<PK>>
+  --
+  * biller_id : uuid <<FK>>
+  * name : varchar
+  * required_fields : json
+  * min_amount : decimal(19,2)
+  * max_amount : decimal(19,2)
+  * fee_type : FIXED | PERCENTAGE | TIERED
+  * active : boolean
+}
+
+entity "promotion" as promotion {
+  * id : uuid <<PK>>
+  --
+  * biller_id : uuid <<FK>>
+  * start_date : date
+  * end_date : date
+}
+
+' ---------- Payment Processing ----------
+entity "inquiry" as inquiry {
+  * id : uuid <<PK>>
+  --
+  * customer_id : uuid <<FK>>
+  * biller_service_id : uuid <<FK>>
+  * bill_input : json
+  * amount_due : decimal(19,2)
+  * fee : decimal(19,2)
+  * total : decimal(19,2)
+  * used : boolean
+  * created_at : datetime
+}
+
+entity "payment" as payment {
+  * id : uuid <<PK>>
+  --
+  * reference : varchar <<UK>>
+  * customer_id : uuid <<FK>>
+  * payer_id : uuid <<FK>>
+  agent_id : uuid <<FK>>
+  * biller_service_id : uuid <<FK>>
+  inquiry_id : uuid <<FK, UK>>
+  * bill_input : json
+  * amount : decimal(19,2)
+  * fee : decimal(19,2)
+  * total : decimal(19,2)
+  * state : INITIATED | FUNDS_HELD | SENT_TO_BILLER | COMPLETED | REJECTED | FAILED | UNKNOWN | REFUNDED
+  rejection_reason : varchar
+  failure_reason : varchar
+  * created_at : datetime
+}
+
+entity "payment_transition" as payment_transition {
+  * id : uuid <<PK>>
+  --
+  * payment_id : uuid <<FK>>
+  from_state : varchar
+  * to_state : varchar
+  * event : varchar
+  reason : varchar
+  * occurred_at : datetime
+}
+
+entity "idempotency_record" as idempotency_record {
+  * id : uuid <<PK>>
+  --
+  * customer_id : uuid <<FK>>
+  * idempotency_key : varchar
+  * request_fingerprint : varchar
+  * payment_id : uuid <<FK, UK>>
+  * created_at : datetime
+}
+
+' ---------- Biller Integration ----------
+entity "biller_callback" as biller_callback {
+  * id : uuid <<PK>>
+  --
+  payment_id : uuid <<FK>>
+  * payment_reference : varchar
+  * result : varchar
+  * outcome : APPLIED | IGNORED
+  ignore_reason : varchar
+  * received_at : datetime
+}
+
+' [T1] new table for ignored events that are not callbacks
+entity "biller_event" as biller_event {
+  * id : uuid <<PK>>
+  --
+  payment_id : uuid <<FK>>
+  * payment_reference : varchar
+  * event_type : varchar
+  * outcome : IGNORED
+  * ignore_reason : varchar
+  * received_at : datetime
+}
+
+entity "biller_response_log" as biller_response_log {
+  * id : uuid <<PK>>
+  --
+  * payment_id : uuid <<FK>>
+  * call_type : PAYMENT | STATUS_QUERY
+  attempt_number : int
+  * request : text
+  * response : text
+  * received_at : datetime
+}
+
+' ---------- Notifications ----------
+entity "notification" as notification {
+  * id : uuid <<PK>>
+  --
+  * payment_id : uuid <<FK>>
+  * recipient_id : uuid <<FK>>
+  * channel : SMS | PUSH | EMAIL
+  * template_id : varchar
+  * body : text
+  * status : PENDING | DELIVERED | UNDELIVERED
+  * created_at : datetime
+}
+
+entity "notification_attempt" as notification_attempt {
+  * id : uuid <<PK>>
+  --
+  * notification_id : uuid <<FK>>
+  * attempt_number : int
+  * attempted_at : datetime
+  * success : boolean
+  error : varchar
+}
+
+' ---------- Reconciliation ----------
+entity "settlement_file" as settlement_file {
+  * id : uuid <<PK>>
+  --
+  * biller_id : uuid <<FK>>
+  * file_date : date
+  * received_at : datetime
+}
+
+entity "settlement_line" as settlement_line {
+  * id : uuid <<PK>>
+  --
+  * settlement_file_id : uuid <<FK>>
+  * payment_reference : varchar
+  * amount : decimal(19,2)
+  * status : varchar
+}
+
+entity "reconciliation_difference" as reconciliation_difference {
+  * id : uuid <<PK>>
+  --
+  * report_date : date
+  settlement_file_id : uuid <<FK>>
+  payment_id : uuid <<FK>>
+  * payment_reference : varchar
+  * type : FAILED_BUT_PAID_IN_FILE | REFUNDED_BUT_PAID_IN_FILE | MISSING_IN_FILE | UNKNOWN_IN_PAYLINK | AMOUNT_MISMATCH
+  paylink_amount : decimal(19,2)
+  file_amount : decimal(19,2)
+  paylink_state : varchar
+  * review_status : varchar
+  * created_at : datetime
+}
+
+' ---------- Cross-cutting ----------
+entity "audit_record" as audit_record {
+  * id : uuid <<PK>>
+  --
+  * actor_type : ACCOUNT | SYSTEM
+  actor_id : uuid <<FK>>
+  * action : varchar
+  * reason : varchar
+  * subject_type : varchar
+  * subject_id : uuid
+  amount : decimal(19,2)
+  old_value : varchar
+  new_value : varchar
+  * occurred_at : datetime
+}
+
+entity "configuration_setting" as configuration_setting {
+  * key : varchar <<PK>>
+  --
+  * value : varchar
+  * updated_by : uuid <<FK>>
+  * updated_at : datetime
+}
+
+' ---------- Relationships ----------
+account ||--o| wallet : owns
+wallet ||--o{ ledger_entry
+wallet ||--o{ hold
+wallet ||--o{ top_up
+top_up ||--o| ledger_entry : creates
+
+biller ||--o{ biller_service
+biller ||--o{ promotion
+biller_service ||--o{ inquiry
+biller_service ||--o{ payment
+
+account ||--o{ payment : customer
+account ||--o{ payment : payer
+account |o--o{ payment : agent
+inquiry |o--o| payment : used by
+payment ||--o| hold
+payment |o--o{ ledger_entry
+payment ||--o{ payment_transition
+payment ||--|| idempotency_record
+payment |o--o{ biller_callback
+' [T1] link for the new biller_event table
+payment |o--o{ biller_event
+payment ||--o{ biller_response_log
+payment ||--o{ notification
+notification ||--o{ notification_attempt
+
+biller ||--o{ settlement_file
+settlement_file ||--o{ settlement_line
+settlement_file |o--o{ reconciliation_difference
+payment |o--o{ reconciliation_difference
+
+account |o--o{ audit_record : actor
+account ||--o{ configuration_setting : updated by
+
+' ---------- Notes ----------
+note right of ledger_entry
+  No balance columns anywhere.
+  Available and held balances are
+  computed from ledger_entry rows.
+  The table is append-only.
+end note
+
+' [T2] rejected payments create a payment row but no hold and no ledger entry
+note right of payment
+  A REJECTED payment still has a row
+  (state and rejection_reason) but
+  no hold and no ledger_entry rows.
+end note
+
+' [T4] retention is a policy rule, not a column
+note right of audit_record
+  Append-only. actor_id is empty
+  when actor_type = SYSTEM.
+  subject_id has no FK because
+  it can point to any table.
+  5-year retention is enforced by
+  operations policy, not by a column.
+end note
+@enduml
