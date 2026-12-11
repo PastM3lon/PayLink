@@ -303,7 +303,7 @@
         Hermes checked the points against the brief and confirmed 1, 2, 3, 5, 6 and 7 (it did not list point 4). It did not change anything yet and asked for decisions on the two ownership questions (the first clarification timed out).
       </td>
       <td>
-        Pending team review
+        Accepted
       </td>
     </tr>
     <tr>
@@ -320,8 +320,163 @@
         Hermes treated Fraud Checks as owner of the range check and of the automatic velocity-block decision, and Accounts and Wallet as owner of the manual block and the stored blocked status. It produced six PlantUML diagrams in separate files (overview, payment and biller interface, per-biller adapters, fraud, notifications, reconciliation), rendered them, and committed locally (39f790b). In the fraud diagram, Payment Processing passes the account data and daily total and persists the velocity block through Accounts and Wallet, so Fraud Checks has no direct link to Accounts and Wallet.
       </td>
       <td>
-        Pending team review
+        Accepted
       </td>
+    </tr>
+    <tr>
+      <td>12/06/2026</td>
+      <td>Not provided</td>
+      <td>Design</td>
+      <td>Copilot SDK in VS Code (model not provided)</td>
+      <td>
+        Update the use-case diagram so bill inquiry is conditional, create root AI-contributor guidance from accepted project decisions and verified repository facts, and record this work. Preserve existing changes and limit edits to the diagram, guidance, and prompt log; do not change application code, run application tests, commit, push, or deploy.
+      </td>
+      <td>
+        Removed the unconditional payment-to-inquiry include and documented the conditional inquiry rule. Added project guidance covering domain rules, target-versus-implemented status, repository gaps, and the unresolved Node.js/Python stack conflict. Preserved pre-existing prompt-log edits. Confirmed only the three requested files changed and ran git diff --check; no diagram render or application tests were run.
+      </td>
+      <td>Accepted</td>
+    </tr>
+    <tr>
+      <td>12/11/2026</td>
+      <td>Omar AbdulAziz</td>
+      <td>Prism Schema</td>
+      <td>Copilot Fusion</td>
+      <td>
+        Act as a senior TypeScript/NestJS backend engineer implementing foundations for PayLink.
+        Project: PayLink (wallet, ledger, fraud checks, audit logs, configuration, and payment events).
+        Existing choices to honor:
+        Module layout (T8): src/modules/accounts-wallet/, src/modules/fraud-checks/, src/modules/audit/, and src/modules/configuration/, each with an index.ts exporting only its public interface/types/guard/service.
+        Money: Shared helper built on decimal.js (Decimal). Money is Decimal in code (DECIMAL(19,2) in DB) and never a raw JS number.
+        Errors: Shared error class and NestJS exception filter using { code, message, details }. Stored REJECTED payment outcomes stay distinct from unexpected errors.
+        Events: Three event types (PaymentCompleted, PaymentFailed, PaymentRejected) sharing one payload type.
+        Stubs: WalletService, FraudChain, AuditLog, ConfigurationService, and AccountContext guard with method signatures, doc comments, and "Not implemented" bodies.
+        Keep code strictly scoped to (folders, public index.ts exports, shared helpers/types/error filter, and stubs with "Not implemented" bodies).
+        Never use raw JS number for money amounts, calculations, or money helpers.
+        Avoid circular dependencies across module index.ts barrel exports.
+        Ensure npm run lint and npm run build pass cleanly.
+        List every file created or updated with its exact path.
+        Show clean, well-typed TypeScript code for each file.
+        End with a brief check of how module boundaries and constraints are satisfied
+      </td>
+      <td>
+        Shared Helpers, Module Stubs, Error Filter, and Event Types
+      </td>
+      <td>Accepted</td>
+    </tr>
+    <tr>
+      <td>12/11/2026</td>
+      <td>Omar AbdulAziz</td>
+      <td>Prism Schema</td>
+      <td>Copilot Fusion</td>
+      <td>
+        Act as a senior database and TypeScript/NestJS backend engineer implementing  Prisma schema for PayLink.
+        - Project: PayLink (MySQL + Prisma ORM).
+        - Design & decision rules to enforce:
+          - Replace `prisma/schema.prisma` completely (do not extend the empty Phase 1 file).
+          - Include all 22 models from the ER diagram, with `@@map("snake_case_table")` on every model and `@map("snake_case_column")` on every multi-word field (T5, A6).
+          - Use UUID v4 primary keys `id String @id @default(uuid()) @db.Char(36)` and `@db.Char(36)` on all foreign keys/UUID columns (A6).
+          - Use `Decimal @db.Decimal(19, 2)` for every money column (T1); no balance columns on any table (A9).
+          - Keep `account` free of password or auth columns—identity comes from `X-Account-Id` (T4, T9).
+          - Store all timestamps in UTC (`DateTime` in UTC) (T5).
+          - Add unique constraints: `idempotency_record(customer_id, idempotency_key)`, `top_up(wallet_id, idempotency_key)`, `settlement_file(biller_id, file_date)`, plus unique `wallet(account_id)`, `payment(reference)`, `account(email)`, and `hold(payment_id)`.
+          - Add indexes: `ledger_entry(wallet_id)`, `payment(payer_id, created_at)`, `payment(payer_id, state, created_at)`, and `audit_record(subject_type, subject_id)` with no foreign key on `subject_id`.
+        - Target MySQL (`provider = "mysql"`) in Prisma schema syntax.
+        - Do not add balance columns anywhere in the schema.
+        - Do not add password/auth fields to `account` or a foreign key constraint on `audit_record.subject_id`.
+        - Keep all relations, enums, unique constraints, and indexes consistent across all 22 models so `npx prisma format` and `npx prisma validate` pass cleanly.
+        - Provide the complete `prisma/schema.prisma` file.
+        - Include a brief checklist mapping each Step 2 requirement (22 models, mappings, IDs, money types, constraints, and indexes) to what was added.
+        - Note any assumptions or enums inferred from the ER diagram/decisions.
+      </td>
+      <td>
+        Prisma Schema (prisma/schema.prisma)
+      </td>
+      <td>Accepted</td>
+    </tr>
+    <tr>
+      <td>12/11/2026</td>
+      <td>Omar AbdulAziz</td>
+      <td>Prism Schema</td>
+      <td>Copilot Fusion</td>
+      <td>
+        Act as a senior TypeScript/NestJS and DevOps/database engineer implementing migrations, Prisma client integration, and Compose/CI alignment for PayLink.
+        Project: PayLink (NestJS, Prisma ORM, MySQL 8.4, Docker Compose, GitHub Actions CI).
+        Decisions & constraints to honor:
+        Migration workflow (A7): Run prisma migrate dev --name init against local MySQL 8.4 and commit prisma/migrations/. Use prisma migrate deploy in Compose and CI.
+        Prisma CLI & build/runtime image: Add @prisma/client and run prisma generate in the build. Install openssl in the image if the Prisma engine requires it. Because the Phase 1 Dockerfile prunes dev dependencies (removing the Prisma CLI), migrations in Compose/CI must run from a stage/image that still has the Prisma CLI available.
+        NestJS wiring & smoke test: Add PrismaModule and PrismaService (including proper lifecycle hooks for connecting/disconnecting) plus a smoke test verifying the app connects to MySQL.
+        Integration tests: Run integration tests against the MySQL service in Compose and CI—never SQLite—
+        Keep changes scoped to @prisma/client, prisma/migrations/ (workflow/commands), PrismaModule, PrismaService, connection smoke test, and any needed Dockerfile/Compose/CI notes or updates for running prisma migrate deploy.
+        Ensure openssl and Prisma CLI availability are accounted for cleanly.
+        Never use SQLite for integration tests or raw JS number for money fields.
+        Keep npm run lint and npm run build passing cleanly.
+        List every file created or updated with its exact path.
+        Provide clean TypeScript code for PrismaService, PrismaModule, and the connection smoke test, plus exact CLI commands and Dockerfile/Compose/CI notes.
+      </td>
+      <td>
+        Prisma Service, Migrations, Smoke Test, and Compose Alignment
+      </td>
+      <td>Fixed, Live prisma migrate deploy and the MySQL smoke test failed initially because Docker's daemon wasn't running on port 3306</td>
+    </tr>
+    <tr>
+      <td>12/11/2026</td>
+      <td>Omar AbdulAziz</td>
+      <td>Prism Schema</td>
+      <td>Copilot Fusion</td>
+      <td>
+        Act as a senior TypeScript/NestJS backend and test engineer implementing seed data and test fixtures for PayLink.
+        - Project: PayLink (NestJS, Prisma ORM, MySQL 8.4, `decimal.js`).
+        - Decisions & constraints to honor:
+          - Demo seed script (A8, run by Compose): Seed one `ADMIN`, one `SUPPORT`, one `CUSTOMER`, and one `AGENT` account—each with a `wallet`—plus default `configuration_setting` rows. Must be strictly idempotent (safe to run multiple times without duplicating rows or ledger entries). Keep it separate from test fixtures.
+          - Default configuration keys:
+            - Daily limits: `5000` and `30000` (match basic vs. verified limits consistently)
+            - Amount min and max: `5` and `10000`
+            - Velocity: `5` per `60` seconds, block duration `10` minutes
+            - Fees and agent commission: `40%` commission share (plus sensible default fee settings)
+            - Biller timeout: `10` seconds; retry delays: `1`, `5`, `15` minutes
+            - Notification retries: sensible default retry count/policy
+            - Verified upgrade period: `7` days
+            - Time zone: `Africa/Cairo`
+          - Separate test fixtures (A8): Helper functions under test utilities/fixtures that create synthetic accounts, wallets, and ledger entries (and any needed supporting records) and clean up after each test. Do not put test fixtures inside the demo seed script.
+          - Money & IDs (T1, A6): Use `Decimal` (`decimal.js`) for amounts/config values where monetary, UUID v4 `@db.Char(36)` IDs, and UTC timestamps.
+        - Keep demo seeding idempotent (`upsert` / deterministic lookup + conditional creation so repeated runs produce identical state).
+        - Keep test fixtures isolated and self-cleaning (`afterEach` / teardown helpers) with synthetic identifiers.
+        - Never use raw JS `number` for monetary amounts or ledger math.
+        - Ensure `npm run lint` and `npm run build` pass cleanly.
+        - List every file created or updated with its exact path.
+        - Provide clean TypeScript code for the idempotent demo seed script and the test fixture/cleanup helpers (plus `package.json` seed config if updated).
+        - Briefly explain how idempotency, default config keys, and test cleanup work.
+      </td>
+      <td>
+        Seed Data and Test Fixtures
+      </td>
+      <td>Accepted</td>
+    </tr>
+    <tr>
+      <td>12/11/2026</td>
+      <td>Omar AbdulAziz</td>
+      <td>Prism Schema</td>
+      <td>Copilot Fusion</td>
+      <td>
+        Act as a senior TypeScript/NestJS backend and test engineer executing TDD cycle and wallet hold implementation for PayLink.
+        - Project: PayLink (NestJS, Prisma ORM, MySQL 8.4, `decimal.js`).
+        - Decisions & workflow rules to honor:
+          - Three-commit TDD cadence: commit a failing test first (e.g., US-05 AC-1 where a hold creates a ledger entry and balances equal the sum of ledger entries, or US-05 AC-5 where two simultaneous 600 EGP holds on a 1,000 EGP balance allow only one to win), then implement the feature, then commit cleanup/refinements as three separate commits.
+          - Hold concurrency & balance rules (A1, A9): `placeHold` runs inside a single database transaction that locks the payer's `wallet` row (`SELECT ... FOR UPDATE`), computes available balance via SQL aggregation (`SUM`) over `ledger_entry` (never stored balance columns), and inserts the `hold` and `HOLD` `ledger_entry` only if available funds are sufficient.
+          - Atomic audit write (A3): Insert the `audit_record` row inside that same database transaction.
+          - Money & IDs (T1, A6): Use `Decimal` (`decimal.js`) in code (`DECIMAL(19,2)` in MySQL) and UUID v4 `@db.Char(36)` IDs.
+        - Structure the plan and output around three distinct commit stages (1: failing test, 2: implementation, 3: cleanup) so TDD evidence is clear.
+        - Use `SELECT ... FOR UPDATE` on `wallet` and SQL aggregate `SUM` over `ledger_entry` inside the transaction; never compute balances from stored balance columns or use raw JS `number` for money.
+        - Write `audit_record` inside the same transaction as the `hold` and `HOLD` `ledger_entry`.
+        - Keep `npm run lint` and `npm run build` passing cleanly.
+        - Present the three-commit plan (Commit 1: failing test, Commit 2: implementation, Commit 3: cleanup) with exact suggested commit messages and file changes.
+        - Provide clean TypeScript code for the test (e.g., US-05 AC-1 or AC-5) and the transactional `placeHold` + balance query + atomic audit implementation.
+        - Briefly verify how A1, A3, A9, and T1 are satisfied.
+      </td>
+      <td>
+        First Failing Test, Then the Code (TDD Evidence)
+      </td>
+      <td>Accepted</td>
     </tr>
     <tr>
       <td>Current Date</td>
@@ -335,19 +490,6 @@
         Summary
       </td>
       <td>(to be filled by the team after reviewing the answer)</td>
-    </tr>
-    <tr>
-      <td>12/06/2026</td>
-      <td>Not provided</td>
-      <td>Design</td>
-      <td>Copilot SDK in VS Code (model not provided)</td>
-      <td>
-        Update the use-case diagram so bill inquiry is conditional, create root AI-contributor guidance from accepted project decisions and verified repository facts, and record this work. Preserve existing changes and limit edits to the diagram, guidance, and prompt log; do not change application code, run application tests, commit, push, or deploy.
-      </td>
-      <td>
-        Removed the unconditional payment-to-inquiry include and documented the conditional inquiry rule. Added project guidance covering domain rules, target-versus-implemented status, repository gaps, and the unresolved Node.js/Python stack conflict. Preserved pre-existing prompt-log edits. Confirmed only the three requested files changed and ran git diff --check; no diagram render or application tests were run.
-      </td>
-      <td>Awaiting team review</td>
     </tr>
   </tbody>
 </table>
