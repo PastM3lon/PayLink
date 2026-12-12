@@ -45,10 +45,10 @@ export interface WalletBalances {
   heldBalance: Money;
 }
 
-export type CreditLedgerEntryType =
-  | LedgerEntryType.TOP_UP
-  | LedgerEntryType.FEE_INCOME
-  | LedgerEntryType.COMMISSION;
+export type CreditLedgerEntryType = Extract<
+  LedgerEntryType,
+  'TOP_UP' | 'FEE_INCOME' | 'COMMISSION'
+>;
 
 export interface LedgerActor {
   actorType: AuditActorType;

@@ -21,23 +21,32 @@ import {
   WalletBalance,
   WalletTransactionsPage,
 } from './wallet.types';
+import { LedgerRepository } from './ledger.repository';
 
 interface LedgerBalanceRow {
+  walletId: string;
   ledgerBalance: Prisma.Decimal;
-  heldAmount: Prisma.Decimal;
+  availableBalance: Prisma.Decimal;
+  heldBalance: Prisma.Decimal;
 }
 
-async function getLedgerBalance(
+async function getLedgerBalances(
   client: Pick<Prisma.TransactionClient, '$queryRaw'>,
   walletId: string,
-): Promise<Pick<WalletBalance, 'ledgerBalance' | 'heldAmount'>> {
+): Promise<WalletBalances> {
+  /*
+   * Entries store positive magnitudes. TOP_UP, RELEASE, FEE_INCOME, and
+   * COMMISSION increase available; HOLD reduces available and increases held;
+   * FINAL_CHARGE reduces held without changing available a second time.
+   */
   const [aggregate] = await client.$queryRaw<LedgerBalanceRow[]>`
     SELECT
+      w.id AS walletId,
       COALESCE(
         SUM(
           CASE
-            WHEN type IN ('TOP_UP', 'FEE_INCOME', 'COMMISSION') THEN amount
-            WHEN type = 'FINAL_CHARGE' THEN -amount
+            WHEN le.type IN ('TOP_UP', 'FEE_INCOME', 'COMMISSION') THEN le.amount
+            WHEN le.type = 'FINAL_CHARGE' THEN -le.amount
             ELSE 0
           END
         ),
@@ -46,30 +55,51 @@ async function getLedgerBalance(
       COALESCE(
         SUM(
           CASE
-            WHEN type = 'HOLD' THEN amount
-            WHEN type IN ('RELEASE', 'FINAL_CHARGE') THEN -amount
+            WHEN le.type IN ('TOP_UP', 'RELEASE', 'FEE_INCOME', 'COMMISSION') THEN le.amount
+            WHEN le.type = 'HOLD' THEN -le.amount
             ELSE 0
           END
         ),
         CAST(0 AS DECIMAL(19, 2))
-      ) AS heldAmount
-    FROM ledger_entry
-    WHERE wallet_id = ${walletId}
+      ) AS availableBalance,
+      COALESCE(
+        SUM(
+          CASE
+            WHEN le.type = 'HOLD' THEN le.amount
+            WHEN le.type IN ('RELEASE', 'FINAL_CHARGE') THEN -le.amount
+            ELSE 0
+          END
+        ),
+        CAST(0 AS DECIMAL(19, 2))
+      ) AS heldBalance
+    FROM wallet AS w
+    LEFT JOIN ledger_entry AS le ON le.wallet_id = w.id
+    WHERE w.id = ${walletId}
+    GROUP BY w.id
   `;
 
   if (!aggregate) {
-    throw new Error('Ledger balance aggregation returned no result');
+    throw new DomainError(
+      'WALLET_NOT_FOUND',
+      'Wallet was not found',
+      HttpStatus.NOT_FOUND,
+    );
   }
 
   return {
+    walletId: aggregate.walletId,
     ledgerBalance: new Decimal(aggregate.ledgerBalance.toString()),
-    heldAmount: new Decimal(aggregate.heldAmount.toString()),
+    availableBalance: new Decimal(aggregate.availableBalance.toString()),
+    heldBalance: new Decimal(aggregate.heldBalance.toString()),
   };
 }
 
 @Injectable()
 export class WalletService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ledgerRepository: LedgerRepository,
+  ) {}
 
   /**
    * Places a hold on available funds inside a database transaction.
@@ -160,8 +190,8 @@ export class WalletService {
         );
       }
 
-      const balance = await getLedgerBalance(transaction, wallet.id);
-      const availableBalance = balance.ledgerBalance.minus(balance.heldAmount);
+      const balance = await getLedgerBalances(transaction, wallet.id);
+      const availableBalance = balance.availableBalance;
       if (availableBalance.lessThan(input.amount)) {
         throw new DomainError(
           'INSUFFICIENT_FUNDS',
@@ -251,44 +281,147 @@ export class WalletService {
       );
     }
 
-    const balance = await getLedgerBalance(this.prisma, wallet.id);
+    const balance = await getLedgerBalances(this.prisma, wallet.id);
     return {
       accountId,
-      ...balance,
-      availableBalance: balance.ledgerBalance.minus(balance.heldAmount),
+      ledgerBalance: balance.ledgerBalance,
+      heldAmount: balance.heldBalance,
+      availableBalance: balance.availableBalance,
     };
   }
 
-  getBalances(_walletId: string): Promise<WalletBalances> {
-    void _walletId;
-    throw new Error('Not implemented: WalletService.getBalances');
+  getBalances(walletId: string): Promise<WalletBalances> {
+    return getLedgerBalances(this.prisma, walletId);
   }
 
-  credit(
-    _walletId: string,
-    _amount: Decimal,
-    _type: CreditLedgerEntryType,
-    _reason: string,
-    _actor: LedgerActor,
-    _transaction?: Prisma.TransactionClient,
+  async credit(
+    walletId: string,
+    amount: Decimal,
+    type: CreditLedgerEntryType,
+    reason: string,
+    actor: LedgerActor,
+    transaction?: Prisma.TransactionClient,
   ): Promise<LedgerEntry> {
-    void _walletId;
-    void _amount;
-    void _type;
-    void _reason;
-    void _actor;
-    void _transaction;
-    throw new Error('Not implemented: WalletService.credit');
+    if (!amount.isFinite() || !amount.greaterThan(0) || amount.decimalPlaces() > 2) {
+      throw new DomainError(
+        'INVALID_LEDGER_AMOUNT',
+        'Credit amount must be positive with no more than two decimal places',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    if (
+      type !== LedgerEntryType.TOP_UP &&
+      type !== LedgerEntryType.FEE_INCOME &&
+      type !== LedgerEntryType.COMMISSION
+    ) {
+      throw new DomainError(
+        'INVALID_CREDIT_TYPE',
+        'Only credit ledger entry types may be added with credit()',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const write = async (
+      tx: Prisma.TransactionClient,
+    ): Promise<LedgerEntry> => {
+      const wallet = await tx.wallet.findUnique({
+        where: { id: walletId },
+        select: { id: true },
+      });
+      if (!wallet) {
+        throw new DomainError(
+          'WALLET_NOT_FOUND',
+          'Wallet was not found',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+
+      const createdAt = new Date();
+      const entry = await this.ledgerRepository.append(tx, {
+        walletId,
+        amount,
+        type,
+        reason,
+        createdAt,
+      });
+      await tx.auditRecord.create({
+        data: {
+          actorType: actor.actorType,
+          actorId: actor.actorId,
+          action: 'WALLET_CREDITED',
+          reason,
+          subjectType: 'wallet',
+          subjectId: walletId,
+          amount: new Prisma.Decimal(amount.toFixed(2)),
+          occurredAt: createdAt,
+        },
+      });
+      return entry;
+    };
+
+    return transaction ? write(transaction) : this.prisma.$transaction(write);
   }
 
-  getTransactions(
-    _accountId: string,
-    _page: number,
-    _limit: number,
+  async getTransactions(
+    accountId: string,
+    page: number,
+    limit: number,
   ): Promise<WalletTransactionsPage> {
-    void _accountId;
-    void _page;
-    void _limit;
-    throw new Error('Not implemented: WalletService.getTransactions');
+    if (
+      !Number.isSafeInteger(page) ||
+      page < 1 ||
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 100 ||
+      page - 1 > Math.floor(Number.MAX_SAFE_INTEGER / limit)
+    ) {
+      throw new DomainError(
+        'INVALID_PAGINATION',
+        'Page must be positive and limit must be between 1 and 100',
+        HttpStatus.BAD_REQUEST,
+        { page, limit },
+      );
+    }
+
+    const wallet = await this.prisma.wallet.findUnique({
+      where: { accountId },
+      select: { id: true },
+    });
+    if (!wallet) {
+      throw new DomainError(
+        'WALLET_NOT_FOUND',
+        'Wallet was not found for the account',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const where = { walletId: wallet.id };
+    const [entries, total] = await Promise.all([
+      this.prisma.ledgerEntry.findMany({
+        where,
+        select: {
+          id: true,
+          type: true,
+          amount: true,
+          reason: true,
+          createdAt: true,
+          paymentId: true,
+          topUpId: true,
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prisma.ledgerEntry.count({ where }),
+    ]);
+
+    return {
+      entries,
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    };
   }
 }

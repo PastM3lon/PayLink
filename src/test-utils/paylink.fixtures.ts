@@ -216,9 +216,24 @@ export async function cleanupTestFixtures(
     });
   }
 
+  if (scope.walletIds.size > 0) {
+    await prisma.auditRecord.deleteMany({
+      where: {
+        subjectType: 'wallet',
+        subjectId: { in: [...scope.walletIds] },
+      },
+    });
+  }
+
   if (scope.ledgerEntryIds.size > 0) {
     await prisma.ledgerEntry.deleteMany({
       where: { id: { in: [...scope.ledgerEntryIds] } },
+    });
+  }
+
+  if (scope.walletIds.size > 0) {
+    await prisma.ledgerEntry.deleteMany({
+      where: { walletId: { in: [...scope.walletIds] } },
     });
   }
 
