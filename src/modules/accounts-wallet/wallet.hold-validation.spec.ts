@@ -28,4 +28,29 @@ describe('Wallet hold input validation', () => {
 
     await moduleRef.close();
   });
+
+  it('rejects invalid confirmation fees and commissions before accessing the database', async () => {
+    const transaction = jest.fn();
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        WalletService,
+        LedgerRepository,
+        { provide: PrismaService, useValue: { $transaction: transaction } },
+      ],
+    }).compile();
+    const service = moduleRef.get(WalletService);
+
+    await expect(
+      service.confirmHold('hold-id', { fee: new Decimal('-0.01') }),
+    ).rejects.toMatchObject({ code: 'INVALID_HOLD_CONFIRMATION_AMOUNT' });
+    await expect(
+      service.confirmHold('hold-id', {
+        fee: new Decimal('1.00'),
+        commission: new Decimal('1.01'),
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_HOLD_CONFIRMATION_AMOUNT' });
+    expect(transaction).not.toHaveBeenCalled();
+
+    await moduleRef.close();
+  });
 });

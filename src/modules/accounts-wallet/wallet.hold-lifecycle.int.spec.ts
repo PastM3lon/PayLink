@@ -1,7 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import {
   AccountRole,
-  AuditActorType,
   HoldStatus,
   LedgerEntryType,
   PaymentState,
@@ -96,6 +95,35 @@ describe('Wallet hold lifecycle (MySQL)', () => {
     if (adminWallet) {
       return adminWallet.id;
     }
+
+    it('places the full payment total and reports US-12 AC-1 Decimal balances', async () => {
+      const account = await createTestAccount(prisma, fixtures);
+      await createTestLedgerEntry(
+        prisma,
+        fixtures,
+        account.walletId,
+        new Decimal('1000.00'),
+      );
+      const paymentId = await createTestPayment(
+        prisma,
+        fixtures,
+        account.accountId,
+        new Decimal('352.50'),
+      );
+      const result = await walletService.placeHold({
+        accountId: account.accountId,
+        paymentId,
+        idempotencyKey: 'us12-ac1',
+        amount: new Decimal('352.50'),
+      });
+      const balances = await walletService.getBalances(account.walletId);
+
+      expect(result.ok).toBe(true);
+      expect(balances.availableBalance).toBeInstanceOf(Decimal);
+      expect(balances.heldBalance).toBeInstanceOf(Decimal);
+      expect(balances.availableBalance.toFixed(2)).toBe('647.50');
+      expect(balances.heldBalance.toFixed(2)).toBe('352.50');
+    });
 
     const admin = await createTestAccount(prisma, fixtures, AccountRole.ADMIN);
     return admin.walletId;

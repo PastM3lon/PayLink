@@ -1,0 +1,184 @@
+{
+  "startedAt": "2026-12-12T17:44:28.108Z",
+  "finishedAt": "2026-12-12T17:44:29.765Z",
+  "database": "MySQL",
+  "rounds": 15,
+  "attemptsPerRound": 15,
+  "initialBalance": "1000.00",
+  "holdAmount": "600.00",
+  "results": [
+    {
+      "round": 1,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 2,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 3,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 4,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 5,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 6,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 7,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 8,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 9,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 10,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 11,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 12,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 13,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 14,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    },
+    {
+      "round": 15,
+      "attempts": 15,
+      "winners": 1,
+      "insufficientFunds": 14,
+      "rejectedTransactions": 0,
+      "lockWaitTimeouts": 0,
+      "availableBalance": "400.00",
+      "heldBalance": "600.00",
+      "negativeBalances": 0
+    }
+  ],
+  "totals": {
+    "attempts": 225,
+    "winners": 15,
+    "insufficientFunds": 210,
+    "rejectedTransactions": 0,
+    "lockWaitTimeouts": 0,
+    "negativeBalances": 0
+  }
+}
