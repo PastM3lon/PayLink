@@ -8,13 +8,32 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBody,
+  ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiHeader,
+  ApiOkResponse,
+  ApiOperation,
+  ApiQuery,
+  ApiSecurity,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
 import { AccountRole, TopUpMethod } from '@prisma/client';
 import Decimal from 'decimal.js';
 import type { AuthenticatedRequest } from '../../shared/auth/authenticated-request';
+import { ApiErrorResponseDto } from '../../shared/api-error.dto';
 import { DomainError } from '../../shared/domain-error';
 import { Roles } from '../../shared/auth/roles.decorator';
+import {
+  WalletBalanceResponseDto,
+  WalletTransactionsResponseDto,
+} from './wallet.dto';
 import { WalletService } from './wallet.service';
-import type { TopUpRequestDto } from './top-up.dto';
+import { TopUpRequestDto, TopUpResponseDto } from './top-up.dto';
 
 interface WalletTransactionsQuery {
   page?: string;
@@ -107,14 +126,20 @@ function parseTopUpRequest(input: TopUpRequestDto): ParsedTopUpRequest {
 }
 
 @Controller('wallet')
+@ApiTags('Wallet')
+@ApiSecurity('X-Account-Id')
 @Roles(AccountRole.CUSTOMER, AccountRole.AGENT)
 export class WalletController {
   constructor(private readonly walletService: WalletService) {}
 
   @Get()
+  @ApiOperation({ summary: 'Get ledger-derived available and held balances' })
+  @ApiOkResponse({ type: WalletBalanceResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   async getWallet(
     @Req() request: AuthenticatedRequest,
-  ): Promise<{ availableBalance: string; heldBalance: string }> {
+  ): Promise<WalletBalanceResponseDto> {
     const accountId = this.getAccountId(request);
     const balance = await this.walletService.getBalance(accountId);
     return {
@@ -124,24 +149,30 @@ export class WalletController {
   }
 
   @Get('transactions')
+  @ApiOperation({ summary: 'List paginated wallet ledger entries' })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    minimum: 1,
+    example: 1,
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    minimum: 1,
+    maximum: 100,
+    example: 20,
+  })
+  @ApiOkResponse({ type: WalletTransactionsResponseDto })
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   async getTransactions(
     @Req() request: AuthenticatedRequest,
     @Query() query: WalletTransactionsQuery,
-  ): Promise<{
-    entries: {
-      id: string;
-      type: string;
-      amount: string;
-      reason: string;
-      createdAt: string;
-      paymentId: string | null;
-      topUpId: string | null;
-    }[];
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  }> {
+  ): Promise<WalletTransactionsResponseDto> {
     const accountId = this.getAccountId(request);
     const page = parsePositiveInteger(query.page, 'page', 1);
     const limit = parsePositiveInteger(query.limit, 'limit', 20);
@@ -170,19 +201,23 @@ export class WalletController {
   }
 
   @Post('top-ups')
+  @ApiOperation({ summary: 'Add funds to a wallet' })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    description: 'Unique key for safely retrying this exact top-up request',
+    required: true,
+  })
+  @ApiBody({ type: TopUpRequestDto })
+  @ApiCreatedResponse({ type: TopUpResponseDto })
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
   async topUp(
     @Req() request: AuthenticatedRequest,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Body() input: TopUpRequestDto,
-  ): Promise<{
-    topUpId: string;
-    ledgerEntryId: string;
-    walletId: string;
-    amount: string;
-    method: TopUpMethod;
-    agentId: string | null;
-    createdAt: string;
-  }> {
+  ): Promise<TopUpResponseDto> {
     const actorAccountId = this.getAccountId(request);
     if (
       typeof idempotencyKey !== 'string' ||
