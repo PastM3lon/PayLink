@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   AccountRole,
   AuditActorType,
@@ -7,6 +8,7 @@ import {
   LedgerEntryType,
   PaymentState,
   Prisma,
+  TopUpMethod,
 } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -43,6 +45,63 @@ interface LockedHoldRow {
   paymentId: string;
   amount: Prisma.Decimal;
   status: HoldStatus;
+}
+
+type TopUpWithLedger = Prisma.TopUpGetPayload<{
+  include: { ledgerEntry: true };
+}>;
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2002'
+  );
+}
+
+function createTopUpFingerprint(
+  input: TopUpInput,
+  targetAccountId: string,
+): string {
+  const canonicalRequest = JSON.stringify({
+    actorAccountId: input.actorAccountId,
+    targetAccountId,
+    amount: input.amount.toFixed(2),
+    method: input.method,
+  });
+  return createHash('sha256').update(canonicalRequest).digest('hex');
+}
+
+function toTopUpResult(
+  topUp: TopUpWithLedger,
+  requestFingerprint: string,
+  idempotencyKey: string,
+): TopUpResult {
+  if (topUp.requestFingerprint !== requestFingerprint) {
+    throw new DomainError(
+      'IDEMPOTENCY_KEY_REUSED',
+      'The idempotency key was already used for a different top-up request',
+      HttpStatus.CONFLICT,
+      { idempotencyKey },
+    );
+  }
+  if (!topUp.ledgerEntry) {
+    throw new DomainError(
+      'TOP_UP_LEDGER_ENTRY_MISSING',
+      'The persisted top-up does not have its ledger entry',
+      HttpStatus.INTERNAL_SERVER_ERROR,
+      { topUpId: topUp.id },
+    );
+  }
+
+  return {
+    topUpId: topUp.id,
+    ledgerEntryId: topUp.ledgerEntry.id,
+    walletId: topUp.walletId,
+    amount: new Decimal(topUp.amount.toString()),
+    method: topUp.method,
+    agentId: topUp.agentId,
+    createdAt: topUp.createdAt,
+  };
 }
 
 async function lockWalletRow(
@@ -767,8 +826,231 @@ export class WalletService {
     };
   }
 
-  topUp(_input: TopUpInput): Promise<TopUpResult> {
-    void _input;
-    throw new Error('Not implemented: WalletService.topUp');
+  async topUp(input: TopUpInput): Promise<TopUpResult> {
+    if (
+      !input.amount.isFinite() ||
+      !input.amount.greaterThan(0) ||
+      input.amount.decimalPlaces() > 2
+    ) {
+      throw new DomainError(
+        'INVALID_TOP_UP_AMOUNT',
+        'Top-up amount must be positive with no more than two decimal places',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    if (
+      typeof input.idempotencyKey !== 'string' ||
+      input.idempotencyKey.trim().length === 0
+    ) {
+      throw new DomainError(
+        'MISSING_IDEMPOTENCY_KEY',
+        'A valid Idempotency-Key header is required',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    if (input.idempotencyKey.length > 191) {
+      throw new DomainError(
+        'INVALID_IDEMPOTENCY_KEY',
+        'Idempotency-Key must not exceed 191 characters',
+        HttpStatus.BAD_REQUEST,
+        { maxLength: 191 },
+      );
+    }
+    if (
+      input.method !== TopUpMethod.SIMULATED_CARD &&
+      input.method !== TopUpMethod.AGENT_CASH
+    ) {
+      throw new DomainError(
+        'INVALID_TOP_UP_METHOD',
+        'Top-up method is not supported',
+        HttpStatus.BAD_REQUEST,
+        { method: input.method },
+      );
+    }
+
+    const targetAccountId = input.targetAccountId ?? input.actorAccountId;
+    if (!targetAccountId) {
+      throw new DomainError(
+        'TOP_UP_TARGET_REQUIRED',
+        'A target customer account is required',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    if (
+      input.method === TopUpMethod.AGENT_CASH &&
+      !input.targetAccountId
+    ) {
+      throw new DomainError(
+        'TOP_UP_TARGET_REQUIRED',
+        'Agent cash top-ups require a target customer account',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const requestFingerprint = createTopUpFingerprint(input, targetAccountId);
+    const operation = async (
+      transaction: Prisma.TransactionClient,
+    ): Promise<TopUpResult> => {
+      const actor = await transaction.account.findUnique({
+        where: { id: input.actorAccountId },
+        select: { role: true },
+      });
+      if (!actor) {
+        throw new DomainError(
+          'UNAUTHENTICATED',
+          'The top-up actor account was not found',
+          HttpStatus.UNAUTHORIZED,
+        );
+      }
+
+      if (
+        input.method === TopUpMethod.AGENT_CASH &&
+        actor.role !== AccountRole.AGENT
+      ) {
+        throw new DomainError(
+          'FORBIDDEN',
+          'Only an agent may perform an agent cash top-up',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+      if (
+        input.method === TopUpMethod.SIMULATED_CARD &&
+        actor.role !== AccountRole.CUSTOMER &&
+        actor.role !== AccountRole.AGENT
+      ) {
+        throw new DomainError(
+          'FORBIDDEN',
+          'Only customers and agents may perform a card top-up',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+
+      const target = await transaction.account.findUnique({
+        where: { id: targetAccountId },
+        select: { id: true, role: true, wallet: { select: { id: true } } },
+      });
+      if (!target?.wallet) {
+        throw new DomainError(
+          'WALLET_NOT_FOUND',
+          'The target account wallet was not found',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+
+      const walletId = target.wallet.id;
+      const uniqueWhere = {
+        walletId_idempotencyKey: {
+          walletId,
+          idempotencyKey: input.idempotencyKey,
+        },
+      };
+      const existing = await transaction.topUp.findUnique({
+        where: uniqueWhere,
+        include: { ledgerEntry: true },
+      });
+      if (existing) {
+        return toTopUpResult(existing, requestFingerprint, input.idempotencyKey);
+      }
+
+      if (input.method === TopUpMethod.SIMULATED_CARD) {
+        if (targetAccountId !== input.actorAccountId) {
+          throw new DomainError(
+            'TOP_UP_TARGET_FORBIDDEN',
+            'A simulated card top-up may only credit the actor wallet',
+            HttpStatus.FORBIDDEN,
+          );
+        }
+      } else if (target.role !== AccountRole.CUSTOMER) {
+        throw new DomainError(
+          'TOP_UP_TARGET_FORBIDDEN',
+          'Agent cash top-ups may only credit a customer wallet',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+
+      const agentId =
+        input.method === TopUpMethod.AGENT_CASH
+          ? input.actorAccountId
+          : null;
+      const createdAt = new Date();
+      const topUp = await transaction.topUp.create({
+        data: {
+          id: randomUUID(),
+          walletId,
+          agentId,
+          amount: new Prisma.Decimal(input.amount.toFixed(2)),
+          method: input.method,
+          idempotencyKey: input.idempotencyKey,
+          requestFingerprint,
+          createdAt,
+        },
+      });
+      const ledgerEntry = await this.ledgerRepository.append(transaction, {
+        walletId,
+        topUpId: topUp.id,
+        agentId: agentId ?? undefined,
+        type: LedgerEntryType.TOP_UP,
+        amount: input.amount,
+        reason: `Wallet top-up via ${input.method}`,
+        createdAt,
+      });
+      await transaction.auditRecord.create({
+        data: {
+          actorType: AuditActorType.ACCOUNT,
+          actorId: input.actorAccountId,
+          action: 'WALLET_TOP_UP',
+          reason: `Wallet top-up via ${input.method}`,
+          subjectType: 'top_up',
+          subjectId: topUp.id,
+          amount: new Prisma.Decimal(input.amount.toFixed(2)),
+          occurredAt: createdAt,
+        },
+      });
+
+      return {
+        topUpId: topUp.id,
+        ledgerEntryId: ledgerEntry.id,
+        walletId,
+        amount: new Decimal(topUp.amount.toString()),
+        method: topUp.method,
+        agentId: topUp.agentId,
+        createdAt: topUp.createdAt,
+      };
+    };
+
+    try {
+      return await this.prisma.$transaction(operation);
+    } catch (error) {
+      if (!isUniqueConstraintError(error)) {
+        throw error;
+      }
+
+      const wallet = await this.prisma.wallet.findUnique({
+        where: { accountId: targetAccountId },
+        select: { id: true },
+      });
+      if (!wallet) {
+        throw error;
+      }
+      const persisted = await this.prisma.topUp.findUnique({
+        where: {
+          walletId_idempotencyKey: {
+            walletId: wallet.id,
+            idempotencyKey: input.idempotencyKey,
+          },
+        },
+        include: { ledgerEntry: true },
+      });
+      if (!persisted) {
+        throw error;
+      }
+
+      return toTopUpResult(
+        persisted,
+        requestFingerprint,
+        input.idempotencyKey,
+      );
+    }
   }
 }

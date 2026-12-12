@@ -8,7 +8,8 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { AccountRole } from '@prisma/client';
+import { AccountRole, TopUpMethod } from '@prisma/client';
+import Decimal from 'decimal.js';
 import type { AuthenticatedRequest } from '../../shared/auth/authenticated-request';
 import { DomainError } from '../../shared/domain-error';
 import { Roles } from '../../shared/auth/roles.decorator';
@@ -49,6 +50,60 @@ function parsePositiveInteger(
   }
 
   return parsed;
+}
+
+interface ParsedTopUpRequest {
+  amount: Decimal;
+  method: TopUpMethod;
+  targetAccountId?: string;
+}
+
+function parseTopUpRequest(input: TopUpRequestDto): ParsedTopUpRequest {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new DomainError(
+      'INVALID_TOP_UP_REQUEST',
+      'A top-up request body is required',
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+  if (
+    typeof input.amount !== 'string' ||
+    !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(input.amount)
+  ) {
+    throw new DomainError(
+      'INVALID_TOP_UP_AMOUNT',
+      'Top-up amount must be provided as a decimal string',
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+  if (
+    input.method !== TopUpMethod.SIMULATED_CARD &&
+    input.method !== TopUpMethod.AGENT_CASH
+  ) {
+    throw new DomainError(
+      'INVALID_TOP_UP_METHOD',
+      'Top-up method is not supported',
+      HttpStatus.BAD_REQUEST,
+      { method: input.method },
+    );
+  }
+  if (
+    input.targetAccountId !== undefined &&
+    (typeof input.targetAccountId !== 'string' ||
+      input.targetAccountId.trim().length === 0)
+  ) {
+    throw new DomainError(
+      'INVALID_TOP_UP_TARGET',
+      'Target account ID must be a non-empty string',
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+
+  return {
+    amount: new Decimal(input.amount),
+    method: input.method,
+    targetAccountId: input.targetAccountId,
+  };
 }
 
 @Controller('wallet')
@@ -115,15 +170,48 @@ export class WalletController {
   }
 
   @Post('top-ups')
-  topUp(
-    @Req() _request: AuthenticatedRequest,
-    @Headers('idempotency-key') _idempotencyKey: string | undefined,
-    @Body() _input: TopUpRequestDto,
-  ): Promise<unknown> {
-    void _request;
-    void _idempotencyKey;
-    void _input;
-    throw new Error('Not implemented: WalletController.topUp');
+  async topUp(
+    @Req() request: AuthenticatedRequest,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Body() input: TopUpRequestDto,
+  ): Promise<{
+    topUpId: string;
+    ledgerEntryId: string;
+    walletId: string;
+    amount: string;
+    method: TopUpMethod;
+    agentId: string | null;
+    createdAt: string;
+  }> {
+    const actorAccountId = this.getAccountId(request);
+    if (
+      typeof idempotencyKey !== 'string' ||
+      idempotencyKey.trim().length === 0
+    ) {
+      throw new DomainError(
+        'MISSING_IDEMPOTENCY_KEY',
+        'The Idempotency-Key header is required',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const parsed = parseTopUpRequest(input);
+    const result = await this.walletService.topUp({
+      actorAccountId,
+      targetAccountId: parsed.targetAccountId,
+      amount: parsed.amount,
+      method: parsed.method,
+      idempotencyKey,
+    });
+    return {
+      topUpId: result.topUpId,
+      ledgerEntryId: result.ledgerEntryId,
+      walletId: result.walletId,
+      amount: result.amount.toFixed(2),
+      method: result.method,
+      agentId: result.agentId,
+      createdAt: result.createdAt.toISOString(),
+    };
   }
 
   private getAccountId(request: AuthenticatedRequest): string {
