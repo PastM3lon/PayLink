@@ -20,7 +20,10 @@ export type {
   PlaceHoldResult,
   ReleaseHoldResult,
   PaymentHold,
+  TopUpInput,
+  TopUpResult,
   WalletBalances,
   WalletBalance,
   WalletTransactionsPage,
 } from './wallet.types';
+export type { TopUpRequestDto } from './top-up.dto';

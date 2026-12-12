@@ -25,6 +25,8 @@ import {
   WalletBalances,
   WalletBalance,
   WalletTransactionsPage,
+  TopUpInput,
+  TopUpResult,
 } from './wallet.types';
 import { LedgerRepository } from './ledger.repository';
 
@@ -763,5 +765,10 @@ export class WalletService {
       total,
       totalPages: Math.ceil(total / limit),
     };
+  }
+
+  topUp(_input: TopUpInput): Promise<TopUpResult> {
+    void _input;
+    throw new Error('Not implemented: WalletService.topUp');
   }
 }

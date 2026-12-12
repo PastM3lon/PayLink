@@ -1,9 +1,19 @@
-import { Controller, Get, HttpStatus, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpStatus,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
 import { AccountRole } from '@prisma/client';
 import type { AuthenticatedRequest } from '../../shared/auth/authenticated-request';
 import { DomainError } from '../../shared/domain-error';
 import { Roles } from '../../shared/auth/roles.decorator';
 import { WalletService } from './wallet.service';
+import type { TopUpRequestDto } from './top-up.dto';
 
 interface WalletTransactionsQuery {
   page?: string;
@@ -102,6 +112,18 @@ export class WalletController {
         createdAt: entry.createdAt.toISOString(),
       })),
     };
+  }
+
+  @Post('top-ups')
+  topUp(
+    @Req() _request: AuthenticatedRequest,
+    @Headers('idempotency-key') _idempotencyKey: string | undefined,
+    @Body() _input: TopUpRequestDto,
+  ): Promise<unknown> {
+    void _request;
+    void _idempotencyKey;
+    void _input;
+    throw new Error('Not implemented: WalletController.topUp');
   }
 
   private getAccountId(request: AuthenticatedRequest): string {

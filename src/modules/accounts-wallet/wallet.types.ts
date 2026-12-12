@@ -4,6 +4,7 @@ import type {
   Hold,
   LedgerEntry,
   LedgerEntryType,
+  TopUpMethod,
 } from '@prisma/client';
 
 export interface PlaceHoldInput {
@@ -95,4 +96,22 @@ export interface WalletTransactionsPage {
   limit: number;
   total: number;
   totalPages: number;
+}
+
+export interface TopUpInput {
+  actorAccountId: string;
+  targetAccountId?: string;
+  amount: Money;
+  method: TopUpMethod;
+  idempotencyKey: string;
+}
+
+export interface TopUpResult {
+  topUpId: string;
+  ledgerEntryId: string;
+  walletId: string;
+  amount: Money;
+  method: TopUpMethod;
+  agentId: string | null;
+  createdAt: Date;
 }
