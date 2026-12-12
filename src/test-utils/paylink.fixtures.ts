@@ -247,6 +247,22 @@ export async function cleanupTestFixtures(
     await prisma.ledgerEntry.deleteMany({
       where: { walletId: { in: [...scope.walletIds] } },
     });
+    const topUps = await prisma.topUp.findMany({
+      where: { walletId: { in: [...scope.walletIds] } },
+      select: { id: true },
+    });
+    if (topUps.length > 0) {
+      const topUpIds = topUps.map((topUp) => topUp.id);
+      await prisma.auditRecord.deleteMany({
+        where: {
+          subjectType: 'top_up',
+          subjectId: { in: topUpIds },
+        },
+      });
+      await prisma.topUp.deleteMany({
+        where: { id: { in: topUpIds } },
+      });
+    }
   }
 
   if (scope.billerServiceIds.size > 0) {

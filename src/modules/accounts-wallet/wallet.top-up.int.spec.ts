@@ -7,7 +7,6 @@ import {
 import Decimal from 'decimal.js';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../../app.module';
-import { DomainError } from '../../shared/domain-error';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   cleanupTestFixtures,
@@ -190,7 +189,10 @@ describe('WalletService top-ups (MySQL)', () => {
     });
     await expect(
       walletService.topUp({ ...input, method: TopUpMethod.SIMULATED_CARD }),
-    ).rejects.toBeInstanceOf(DomainError);
+    ).rejects.toMatchObject({
+      code: 'IDEMPOTENCY_KEY_REUSED',
+      statusCode: 409,
+    });
     await expect(
       prisma.topUp.count({
         where: { walletId: customer.walletId, idempotencyKey: input.idempotencyKey },
@@ -215,6 +217,8 @@ describe('WalletService top-ups (MySQL)', () => {
     );
     const uniqueTopUpIds = new Set(results.map((result) => result.topUpId));
 
+    fixtures.topUpIds.add(results[0].topUpId);
+    fixtures.ledgerEntryIds.add(results[0].ledgerEntryId);
     expect(uniqueTopUpIds.size).toBe(1);
     await expect(
       prisma.topUp.count({

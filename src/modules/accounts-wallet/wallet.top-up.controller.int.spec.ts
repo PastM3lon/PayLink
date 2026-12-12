@@ -171,6 +171,42 @@ describe('POST /wallet/top-ups (MySQL)', () => {
     });
   });
 
+  it('rejects a reused idempotency key with a different top-up method', async () => {
+    const agent = await createTestAccount(prisma, fixtures, AccountRole.AGENT);
+    const customer = await createTestAccount(prisma, fixtures);
+    const first = await request(app.getHttpServer())
+      .post('/wallet/top-ups')
+      .set('X-Account-Id', agent.accountId)
+      .set('Idempotency-Key', 'http-method-mismatch')
+      .send({
+        amount: '200.00',
+        method: TopUpMethod.AGENT_CASH,
+        targetAccountId: customer.accountId,
+      });
+    const mismatch = await request(app.getHttpServer())
+      .post('/wallet/top-ups')
+      .set('X-Account-Id', agent.accountId)
+      .set('Idempotency-Key', 'http-method-mismatch')
+      .send({
+        amount: '200.00',
+        method: TopUpMethod.SIMULATED_CARD,
+        targetAccountId: customer.accountId,
+      });
+
+    expect(first.status).toBe(201);
+    expect(mismatch.status).toBe(409);
+    expect(mismatch.body).toMatchObject({
+      code: 'IDEMPOTENCY_KEY_REUSED',
+      message: expect.any(String),
+      details: { idempotencyKey: 'http-method-mismatch' },
+    });
+    const result = first.body as { topUpId: string; ledgerEntryId: string };
+    registerTopUpResult(result);
+    await expect(
+      prisma.topUp.count({ where: { walletId: customer.walletId } }),
+    ).resolves.toBe(1);
+  });
+
   it('requires an Idempotency-Key header (US-04 AC-7)', async () => {
     const customer = await createTestAccount(prisma, fixtures);
     const response = await request(app.getHttpServer())
