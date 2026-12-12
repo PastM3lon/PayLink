@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   AuditActorType,
   HoldStatus,
+  LedgerEntry,
   LedgerEntryType,
   PaymentState,
   Prisma,
@@ -10,11 +11,15 @@ import Decimal from 'decimal.js';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DomainError } from '../../shared/domain-error';
 import {
+  CreditLedgerEntryType,
   CaptureHoldInput,
   HoldResult,
+  LedgerActor,
   PlaceHoldInput,
   ReleaseHoldInput,
+  WalletBalances,
   WalletBalance,
+  WalletTransactionsPage,
 } from './wallet.types';
 
 interface LedgerBalanceRow {
@@ -252,5 +257,38 @@ export class WalletService {
       ...balance,
       availableBalance: balance.ledgerBalance.minus(balance.heldAmount),
     };
+  }
+
+  getBalances(_walletId: string): Promise<WalletBalances> {
+    void _walletId;
+    throw new Error('Not implemented: WalletService.getBalances');
+  }
+
+  credit(
+    _walletId: string,
+    _amount: Decimal,
+    _type: CreditLedgerEntryType,
+    _reason: string,
+    _actor: LedgerActor,
+    _transaction?: Prisma.TransactionClient,
+  ): Promise<LedgerEntry> {
+    void _walletId;
+    void _amount;
+    void _type;
+    void _reason;
+    void _actor;
+    void _transaction;
+    throw new Error('Not implemented: WalletService.credit');
+  }
+
+  getTransactions(
+    _accountId: string,
+    _page: number,
+    _limit: number,
+  ): Promise<WalletTransactionsPage> {
+    void _accountId;
+    void _page;
+    void _limit;
+    throw new Error('Not implemented: WalletService.getTransactions');
   }
 }

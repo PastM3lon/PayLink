@@ -20,6 +20,7 @@ export interface FixtureScope {
   billerServiceIds: Set<string>;
   paymentIds: Set<string>;
   configurationSettingIds: Set<string>;
+  auditRecordIds: Set<string>;
 }
 
 export interface TestAccountFixture {
@@ -37,6 +38,7 @@ export function createFixtureScope(): FixtureScope {
     billerServiceIds: new Set<string>(),
     paymentIds: new Set<string>(),
     configurationSettingIds: new Set<string>(),
+    auditRecordIds: new Set<string>(),
   };
 }
 
@@ -181,6 +183,12 @@ export async function cleanupTestFixtures(
   prisma: PrismaClient,
   scope: FixtureScope,
 ): Promise<void> {
+  if (scope.auditRecordIds.size > 0) {
+    await prisma.auditRecord.deleteMany({
+      where: { id: { in: [...scope.auditRecordIds] } },
+    });
+  }
+
   if (scope.configurationSettingIds.size > 0) {
     await prisma.configurationSetting.deleteMany({
       where: { id: { in: [...scope.configurationSettingIds] } },
@@ -252,4 +260,5 @@ export async function cleanupTestFixtures(
   scope.billerServiceIds.clear();
   scope.paymentIds.clear();
   scope.configurationSettingIds.clear();
+  scope.auditRecordIds.clear();
 }
