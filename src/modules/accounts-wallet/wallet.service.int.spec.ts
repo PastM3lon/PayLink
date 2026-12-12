@@ -3,7 +3,6 @@ import { AuditActorType, LedgerEntryType } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../../app.module';
-import { DomainError } from '../../shared/domain-error';
 import {
   cleanupTestFixtures,
   createFixtureScope,
@@ -58,7 +57,7 @@ describe('WalletService MySQL integration', () => {
       createTestPayment(prisma, fixtures, account.accountId, new Decimal('600.00')),
     ]);
 
-    const results = await Promise.allSettled(
+    const settled = await Promise.allSettled(
       paymentIds.map((paymentId, index) =>
         walletService.placeHold({
           accountId: account.accountId,
@@ -68,15 +67,22 @@ describe('WalletService MySQL integration', () => {
         }),
       ),
     );
-    const completed = results.filter((result) => result.status === 'fulfilled');
-    const rejected = results.filter(
-      (result): result is PromiseRejectedResult => result.status === 'rejected',
-    );
+    const results = settled
+      .filter(
+        (result): result is PromiseFulfilledResult<Awaited<ReturnType<WalletService['placeHold']>>> =>
+          result.status === 'fulfilled',
+      )
+      .map((result) => result.value);
+    const completed = results.filter((result) => result.ok);
+    const insufficient = results.filter((result) => !result.ok);
 
     expect(completed).toHaveLength(1);
-    expect(rejected).toHaveLength(1);
-    expect(rejected[0].reason).toBeInstanceOf(DomainError);
-    expect(rejected[0].reason.code).toBe('INSUFFICIENT_FUNDS');
+    expect(settled.filter((result) => result.status === 'rejected')).toHaveLength(0);
+    expect(insufficient).toHaveLength(1);
+    expect(insufficient[0]).toMatchObject({
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+    });
 
     const holds = await prisma.hold.findMany({
       where: { paymentId: { in: paymentIds } },

@@ -45,6 +45,7 @@ export function createFixtureScope(): FixtureScope {
 export async function createTestAccount(
   prisma: PrismaClient,
   scope: FixtureScope,
+  role: AccountRole = AccountRole.CUSTOMER,
 ): Promise<TestAccountFixture> {
   const fixtureId = randomUUID();
   const createdAt = new Date();
@@ -52,7 +53,7 @@ export async function createTestAccount(
     data: {
       name: `Test Account ${fixtureId}`,
       email: `test-${fixtureId}@paylink.test`,
-      role: AccountRole.CUSTOMER,
+      role,
       verificationLevel: VerificationLevel.BASIC,
       createdAt,
       wallet: {
@@ -126,6 +127,7 @@ export async function createTestPayment(
   scope: FixtureScope,
   accountId: string,
   amount: Decimal | string,
+  agentId?: string,
 ): Promise<string> {
   if (!scope.accountIds.has(accountId)) {
     throw new Error('Test payments must use an account created by this fixture scope');
@@ -166,6 +168,7 @@ export async function createTestPayment(
       reference: `test-${randomUUID()}`,
       customerId: accountId,
       payerId: accountId,
+      agentId,
       billerServiceId: billerService.id,
       billInput: {},
       amount: decimalAmount,

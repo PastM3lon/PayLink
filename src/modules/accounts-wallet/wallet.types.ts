@@ -1,6 +1,7 @@
 import type { Money } from '../../shared/money';
 import type {
   AuditActorType,
+  Hold,
   LedgerEntry,
   LedgerEntryType,
 } from '@prisma/client';
@@ -13,6 +14,7 @@ export interface PlaceHoldInput {
 }
 
 export interface HoldResult {
+  ok: true;
   holdId: string;
   accountId: string;
   paymentId: string;
@@ -20,16 +22,34 @@ export interface HoldResult {
   status: 'HELD';
 }
 
-export interface ReleaseHoldInput {
-  holdId: string;
-  paymentId: string;
-  reason: string;
+export interface InsufficientFundsHoldResult {
+  ok: false;
+  code: 'INSUFFICIENT_FUNDS';
+  availableBalance: Money;
+  requestedAmount: Money;
+}
+
+export type PlaceHoldResult = HoldResult | InsufficientFundsHoldResult;
+
+export interface ConfirmHoldOptions {
+  fee: Money;
+  commission?: Money;
+}
+
+export interface ConfirmHoldResult {
+  confirmed: boolean;
+}
+
+export interface ReleaseHoldResult {
+  released: boolean;
 }
 
 export interface CaptureHoldInput {
   holdId: string;
   paymentId: string;
 }
+
+export type PaymentHold = Hold;
 
 export interface WalletBalance {
   accountId: string;

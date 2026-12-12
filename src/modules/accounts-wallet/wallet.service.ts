@@ -13,10 +13,13 @@ import { DomainError } from '../../shared/domain-error';
 import {
   CreditLedgerEntryType,
   CaptureHoldInput,
-  HoldResult,
+  ConfirmHoldOptions,
+  ConfirmHoldResult,
   LedgerActor,
+  PaymentHold,
   PlaceHoldInput,
-  ReleaseHoldInput,
+  PlaceHoldResult,
+  ReleaseHoldResult,
   WalletBalances,
   WalletBalance,
   WalletTransactionsPage,
@@ -104,7 +107,11 @@ export class WalletService {
   /**
    * Places a hold on available funds inside a database transaction.
    */
-  async placeHold(input: PlaceHoldInput): Promise<HoldResult> {
+  async placeHold(
+    input: PlaceHoldInput,
+    _tx?: Prisma.TransactionClient,
+  ): Promise<PlaceHoldResult> {
+    void _tx;
     if (!input.amount.isFinite() || !input.amount.isPositive()) {
       throw new DomainError(
         'INVALID_HOLD_AMOUNT',
@@ -167,6 +174,7 @@ export class WalletService {
           existingHold.status === HoldStatus.ACTIVE
         ) {
           return {
+            ok: true,
             holdId: existingHold.id,
             accountId: input.accountId,
             paymentId: input.paymentId,
@@ -240,6 +248,7 @@ export class WalletService {
       });
 
       return {
+        ok: true,
         holdId: hold.id,
         accountId: input.accountId,
         paymentId: input.paymentId,
@@ -252,9 +261,29 @@ export class WalletService {
   /**
    * Releases funds reserved by a hold.
    */
-  releaseHold(_input: ReleaseHoldInput): Promise<void> {
-    void _input;
+  releaseHold(
+    _holdId: string,
+    _tx?: Prisma.TransactionClient,
+  ): Promise<ReleaseHoldResult> {
+    void _holdId;
+    void _tx;
     throw new Error('Not implemented: WalletService.releaseHold');
+  }
+
+  confirmHold(
+    _holdId: string,
+    _options: ConfirmHoldOptions,
+    _tx?: Prisma.TransactionClient,
+  ): Promise<ConfirmHoldResult> {
+    void _holdId;
+    void _options;
+    void _tx;
+    throw new Error('Not implemented: WalletService.confirmHold');
+  }
+
+  getHoldByPaymentId(_paymentId: string): Promise<PaymentHold | null> {
+    void _paymentId;
+    throw new Error('Not implemented: WalletService.getHoldByPaymentId');
   }
 
   /**
