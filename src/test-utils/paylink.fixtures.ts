@@ -1,0 +1,246 @@
+import {
+  AccountRole,
+  BillerProtocol,
+  FeeType,
+  LedgerEntryType,
+  PaymentState,
+  TopUpMethod,
+  VerificationLevel,
+} from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import Decimal from 'decimal.js';
+
+export interface FixtureScope {
+  accountIds: Set<string>;
+  walletIds: Set<string>;
+  topUpIds: Set<string>;
+  ledgerEntryIds: Set<string>;
+  billerIds: Set<string>;
+  billerServiceIds: Set<string>;
+  paymentIds: Set<string>;
+}
+
+export interface TestAccountFixture {
+  accountId: string;
+  walletId: string;
+}
+
+export function createFixtureScope(): FixtureScope {
+  return {
+    accountIds: new Set<string>(),
+    walletIds: new Set<string>(),
+    topUpIds: new Set<string>(),
+    ledgerEntryIds: new Set<string>(),
+    billerIds: new Set<string>(),
+    billerServiceIds: new Set<string>(),
+    paymentIds: new Set<string>(),
+  };
+}
+
+export async function createTestAccount(
+  prisma: PrismaClient,
+  scope: FixtureScope,
+): Promise<TestAccountFixture> {
+  const fixtureId = randomUUID();
+  const createdAt = new Date();
+  const account = await prisma.account.create({
+    data: {
+      name: `Test Account ${fixtureId}`,
+      email: `test-${fixtureId}@paylink.test`,
+      role: AccountRole.CUSTOMER,
+      verificationLevel: VerificationLevel.BASIC,
+      createdAt,
+      wallet: {
+        create: { createdAt },
+      },
+    },
+    include: { wallet: true },
+  });
+
+  scope.accountIds.add(account.id);
+
+  if (!account.wallet) {
+    throw new Error('Test account was created without its wallet');
+  }
+
+  scope.walletIds.add(account.wallet.id);
+  return {
+    accountId: account.id,
+    walletId: account.wallet.id,
+  };
+}
+
+export async function createTestLedgerEntry(
+  prisma: PrismaClient,
+  scope: FixtureScope,
+  walletId: string,
+  amount: Decimal | string,
+): Promise<string> {
+  if (!scope.walletIds.has(walletId)) {
+    throw new Error('Test ledger entries must use a wallet created by this fixture scope');
+  }
+
+  const decimalAmount = new Decimal(amount);
+  if (!decimalAmount.isFinite() || !decimalAmount.isPositive()) {
+    throw new RangeError('Test top-up amount must be a positive finite Decimal');
+  }
+
+  const createdAt = new Date();
+  const topUp = await prisma.topUp.create({
+    data: {
+      walletId,
+      amount: decimalAmount,
+      method: TopUpMethod.SIMULATED_CARD,
+      idempotencyKey: `test-fixture-${randomUUID()}`,
+      requestFingerprint: randomUUID(),
+      createdAt,
+      ledgerEntry: {
+        create: {
+          walletId,
+          type: LedgerEntryType.TOP_UP,
+          amount: decimalAmount,
+          reason: 'Test fixture top-up',
+          createdAt,
+        },
+      },
+    },
+    include: { ledgerEntry: true },
+  });
+
+  scope.topUpIds.add(topUp.id);
+  if (!topUp.ledgerEntry) {
+    throw new Error('Test top-up was created without its ledger entry');
+  }
+
+  scope.ledgerEntryIds.add(topUp.ledgerEntry.id);
+  return topUp.ledgerEntry.id;
+}
+
+export async function createTestPayment(
+  prisma: PrismaClient,
+  scope: FixtureScope,
+  accountId: string,
+  amount: Decimal | string,
+): Promise<string> {
+  if (!scope.accountIds.has(accountId)) {
+    throw new Error('Test payments must use an account created by this fixture scope');
+  }
+
+  const decimalAmount = new Decimal(amount);
+  if (!decimalAmount.isFinite() || !decimalAmount.isPositive()) {
+    throw new RangeError('Test payment amount must be a positive finite Decimal');
+  }
+
+  const biller = await prisma.biller.create({
+    data: {
+      name: `Test Biller ${randomUUID()}`,
+      protocol: BillerProtocol.REST_JSON,
+      active: true,
+      supportsLiveInquiry: false,
+      supportsStatusQuery: true,
+      isAsynchronous: false,
+    },
+  });
+  scope.billerIds.add(biller.id);
+
+  const billerService = await prisma.billerService.create({
+    data: {
+      billerId: biller.id,
+      name: `Test Service ${randomUUID()}`,
+      requiredFields: {},
+      minAmount: new Decimal('5.00'),
+      maxAmount: new Decimal('10000.00'),
+      feeType: FeeType.FIXED,
+      active: true,
+    },
+  });
+  scope.billerServiceIds.add(billerService.id);
+
+  const payment = await prisma.payment.create({
+    data: {
+      reference: `test-${randomUUID()}`,
+      customerId: accountId,
+      payerId: accountId,
+      billerServiceId: billerService.id,
+      billInput: {},
+      amount: decimalAmount,
+      fee: new Decimal('0.00'),
+      total: decimalAmount,
+      state: PaymentState.INITIATED,
+      createdAt: new Date(),
+    },
+  });
+  scope.paymentIds.add(payment.id);
+  return payment.id;
+}
+
+export async function cleanupTestFixtures(
+  prisma: PrismaClient,
+  scope: FixtureScope,
+): Promise<void> {
+  if (scope.paymentIds.size > 0) {
+    await prisma.auditRecord.deleteMany({
+      where: {
+        subjectType: 'payment',
+        subjectId: { in: [...scope.paymentIds] },
+      },
+    });
+
+    await prisma.hold.deleteMany({
+      where: { paymentId: { in: [...scope.paymentIds] } },
+    });
+
+    await prisma.ledgerEntry.deleteMany({
+      where: { paymentId: { in: [...scope.paymentIds] } },
+    });
+
+    await prisma.payment.deleteMany({
+      where: { id: { in: [...scope.paymentIds] } },
+    });
+  }
+
+  if (scope.ledgerEntryIds.size > 0) {
+    await prisma.ledgerEntry.deleteMany({
+      where: { id: { in: [...scope.ledgerEntryIds] } },
+    });
+  }
+
+  if (scope.billerServiceIds.size > 0) {
+    await prisma.billerService.deleteMany({
+      where: { id: { in: [...scope.billerServiceIds] } },
+    });
+  }
+
+  if (scope.billerIds.size > 0) {
+    await prisma.biller.deleteMany({
+      where: { id: { in: [...scope.billerIds] } },
+    });
+  }
+
+  if (scope.topUpIds.size > 0) {
+    await prisma.topUp.deleteMany({
+      where: { id: { in: [...scope.topUpIds] } },
+    });
+  }
+
+  if (scope.walletIds.size > 0) {
+    await prisma.wallet.deleteMany({
+      where: { id: { in: [...scope.walletIds] } },
+    });
+  }
+
+  if (scope.accountIds.size > 0) {
+    await prisma.account.deleteMany({
+      where: { id: { in: [...scope.accountIds] } },
+    });
+  }
+
+  scope.accountIds.clear();
+  scope.walletIds.clear();
+  scope.topUpIds.clear();
+  scope.ledgerEntryIds.clear();
+  scope.billerIds.clear();
+  scope.billerServiceIds.clear();
+  scope.paymentIds.clear();
+}

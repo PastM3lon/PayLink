@@ -15,7 +15,22 @@ curl http://localhost:3000/health
 
 Stop: `docker compose down` (add `-v` to also delete the database volume).
 
-No `.env` file is needed. To change the defaults, copy `.env.example` to `.env`.
+No `.env` file is needed for Docker Compose. To change Compose defaults, copy
+`.env.example` to `.env`.
+
+For Prisma commands run on the host, copy `.env.example` to `.env` and start
+the database first:
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d db
+npx prisma migrate status
+npx prisma migrate deploy
+npx prisma db seed
+```
+
+The Prisma config loads `.env` when present. Compose continues to supply
+`DATABASE_URL` directly to its services.
 
 ## Run checks locally
 

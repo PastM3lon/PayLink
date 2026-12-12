@@ -1,4 +1,3 @@
-// Phase 1: no models yet. Tables are added in Phase 2.
 generator client {
   provider = "prisma-client-js"
 }
@@ -6,4 +5,528 @@ generator client {
 datasource db {
   provider = "mysql"
   url      = env("DATABASE_URL")
+}
+
+// MySQL DATETIME has no timezone; write and interpret all timestamps as UTC.
+
+enum AccountRole {
+  CUSTOMER
+  AGENT
+  SUPPORT
+  ADMIN
+
+  @@map("account_role")
+}
+
+enum VerificationLevel {
+  BASIC
+  VERIFIED
+
+  @@map("verification_level")
+}
+
+enum LedgerEntryType {
+  TOP_UP
+  HOLD
+  RELEASE
+  FINAL_CHARGE
+  FEE_INCOME
+  COMMISSION
+
+  @@map("ledger_entry_type")
+}
+
+enum HoldStatus {
+  ACTIVE
+  CHARGED
+  RELEASED
+
+  @@map("hold_status")
+}
+
+enum TopUpMethod {
+  SIMULATED_CARD
+  AGENT_CASH
+
+  @@map("top_up_method")
+}
+
+enum BillerProtocol {
+  REST_JSON
+  SOAP_XML
+  REST_JSON_ASYNC
+  BATCH_CSV
+
+  @@map("biller_protocol")
+}
+
+enum FeeType {
+  FIXED
+  PERCENTAGE
+  TIERED
+
+  @@map("fee_type")
+}
+
+enum PaymentState {
+  INITIATED
+  FUNDS_HELD
+  SENT_TO_BILLER
+  COMPLETED
+  REJECTED
+  FAILED
+  UNKNOWN
+  REFUNDED
+
+  @@map("payment_state")
+}
+
+enum BillerCallbackOutcome {
+  APPLIED
+  IGNORED
+
+  @@map("biller_callback_outcome")
+}
+
+enum BillerEventOutcome {
+  IGNORED
+
+  @@map("biller_event_outcome")
+}
+
+enum BillerCallType {
+  PAYMENT
+  STATUS_QUERY
+
+  @@map("biller_call_type")
+}
+
+enum NotificationChannel {
+  SMS
+  PUSH
+  EMAIL
+
+  @@map("notification_channel")
+}
+
+enum NotificationStatus {
+  PENDING
+  DELIVERED
+  UNDELIVERED
+
+  @@map("notification_status")
+}
+
+enum ReconciliationDifferenceType {
+  FAILED_BUT_PAID_IN_FILE
+  REFUNDED_BUT_PAID_IN_FILE
+  MISSING_IN_FILE
+  UNKNOWN_IN_PAYLINK
+  AMOUNT_MISMATCH
+
+  @@map("reconciliation_difference_type")
+}
+
+enum AuditActorType {
+  ACCOUNT
+  SYSTEM
+
+  @@map("audit_actor_type")
+}
+
+model Account {
+  id                String            @id @default(uuid()) @db.Char(36)
+  name              String            @db.VarChar(191)
+  email             String            @unique @db.VarChar(191)
+  role              AccountRole
+  verificationLevel VerificationLevel @map("verification_level")
+  blocked           Boolean           @default(false)
+  blockedUntil      DateTime?         @map("blocked_until") @db.DateTime(3)
+  blockReason       String?           @map("block_reason") @db.VarChar(191)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+
+  wallet                       Wallet?
+  ledgerEntriesAsAgent         LedgerEntry[]          @relation("LedgerAgent")
+  topUpsAsAgent                TopUp[]                @relation("TopUpAgent")
+  customerInquiries            Inquiry[]              @relation("InquiryCustomer")
+  customerPayments             Payment[]              @relation("PaymentCustomer")
+  payerPayments                Payment[]              @relation("PaymentPayer")
+  agentPayments                Payment[]              @relation("PaymentAgent")
+  auditRecords                 AuditRecord[]          @relation("AuditActor")
+  updatedConfigurationSettings ConfigurationSetting[] @relation("ConfigurationUpdatedBy")
+  idempotencyRecords           IdempotencyRecord[]
+  notifications                Notification[]
+
+  @@map("account")
+}
+
+model Wallet {
+  id        String   @id @default(uuid()) @db.Char(36)
+  accountId String   @unique @map("account_id") @db.Char(36)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  account       Account       @relation(fields: [accountId], references: [id])
+  ledgerEntries LedgerEntry[]
+  holds         Hold[]
+  topUps        TopUp[]
+
+  @@map("wallet")
+}
+
+model LedgerEntry {
+  id        String          @id @default(uuid()) @db.Char(36)
+  walletId  String          @map("wallet_id") @db.Char(36)
+  paymentId String?         @map("payment_id") @db.Char(36)
+  topUpId   String?         @unique @map("top_up_id") @db.Char(36)
+  agentId   String?         @map("agent_id") @db.Char(36)
+  type      LedgerEntryType
+  amount    Decimal         @db.Decimal(19, 2)
+  reason    String          @db.VarChar(191)
+  createdAt DateTime        @default(now()) @map("created_at") @db.DateTime(3)
+
+  wallet  Wallet   @relation(fields: [walletId], references: [id])
+  payment Payment? @relation(fields: [paymentId], references: [id])
+  topUp   TopUp?   @relation(fields: [topUpId], references: [id])
+  agent   Account? @relation("LedgerAgent", fields: [agentId], references: [id])
+
+  @@index([walletId])
+  @@index([paymentId])
+  @@index([agentId])
+  @@map("ledger_entry")
+}
+
+model Hold {
+  id        String     @id @default(uuid()) @db.Char(36)
+  walletId  String     @map("wallet_id") @db.Char(36)
+  paymentId String     @unique @map("payment_id") @db.Char(36)
+  amount    Decimal    @db.Decimal(19, 2)
+  status    HoldStatus
+  createdAt DateTime   @default(now()) @map("created_at") @db.DateTime(3)
+  closedAt  DateTime?  @map("closed_at") @db.DateTime(3)
+
+  wallet  Wallet  @relation(fields: [walletId], references: [id])
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([walletId])
+  @@map("hold")
+}
+
+model TopUp {
+  id                 String      @id @default(uuid()) @db.Char(36)
+  walletId           String      @map("wallet_id") @db.Char(36)
+  agentId            String?     @map("agent_id") @db.Char(36)
+  amount             Decimal     @db.Decimal(19, 2)
+  method             TopUpMethod
+  idempotencyKey     String      @map("idempotency_key") @db.VarChar(191)
+  requestFingerprint String      @map("request_fingerprint") @db.VarChar(191)
+  createdAt          DateTime    @default(now()) @map("created_at") @db.DateTime(3)
+
+  wallet      Wallet       @relation(fields: [walletId], references: [id])
+  agent       Account?     @relation("TopUpAgent", fields: [agentId], references: [id])
+  ledgerEntry LedgerEntry?
+
+  @@unique([walletId, idempotencyKey])
+  @@index([agentId])
+  @@map("top_up")
+}
+
+model Biller {
+  id                  String         @id @default(uuid()) @db.Char(36)
+  name                String         @unique @db.VarChar(191)
+  protocol            BillerProtocol
+  active              Boolean        @default(true)
+  supportsLiveInquiry Boolean        @map("supports_live_inquiry")
+  supportsStatusQuery Boolean        @map("supports_status_query")
+  isAsynchronous      Boolean        @map("is_asynchronous")
+
+  services        BillerService[]
+  promotions      Promotion[]
+  settlementFiles SettlementFile[]
+
+  @@map("biller")
+}
+
+model BillerService {
+  id             String  @id @default(uuid()) @db.Char(36)
+  billerId       String  @map("biller_id") @db.Char(36)
+  name           String  @db.VarChar(191)
+  requiredFields Json    @map("required_fields")
+  minAmount      Decimal @map("min_amount") @db.Decimal(19, 2)
+  maxAmount      Decimal @map("max_amount") @db.Decimal(19, 2)
+  feeType        FeeType @map("fee_type")
+  active         Boolean @default(true)
+
+  biller    Biller    @relation(fields: [billerId], references: [id])
+  inquiries Inquiry[]
+  payments  Payment[]
+
+  @@index([billerId])
+  @@map("biller_service")
+}
+
+model Promotion {
+  id        String   @id @default(uuid()) @db.Char(36)
+  billerId  String   @map("biller_id") @db.Char(36)
+  startDate DateTime @map("start_date") @db.Date
+  endDate   DateTime @map("end_date") @db.Date
+
+  biller Biller @relation(fields: [billerId], references: [id])
+
+  @@index([billerId])
+  @@map("promotion")
+}
+
+model Inquiry {
+  id              String   @id @default(uuid()) @db.Char(36)
+  customerId      String   @map("customer_id") @db.Char(36)
+  billerServiceId String   @map("biller_service_id") @db.Char(36)
+  billInput       Json     @map("bill_input")
+  amountDue       Decimal  @map("amount_due") @db.Decimal(19, 2)
+  fee             Decimal  @db.Decimal(19, 2)
+  total           Decimal  @db.Decimal(19, 2)
+  used            Boolean  @default(false)
+  createdAt       DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  customer      Account       @relation("InquiryCustomer", fields: [customerId], references: [id])
+  billerService BillerService @relation(fields: [billerServiceId], references: [id])
+  payment       Payment?
+
+  @@index([customerId])
+  @@index([billerServiceId])
+  @@map("inquiry")
+}
+
+model Payment {
+  id              String       @id @default(uuid()) @db.Char(36)
+  reference       String       @unique @db.VarChar(191)
+  customerId      String       @map("customer_id") @db.Char(36)
+  payerId         String       @map("payer_id") @db.Char(36)
+  agentId         String?      @map("agent_id") @db.Char(36)
+  billerServiceId String       @map("biller_service_id") @db.Char(36)
+  inquiryId       String?      @unique @map("inquiry_id") @db.Char(36)
+  billInput       Json         @map("bill_input")
+  amount          Decimal      @db.Decimal(19, 2)
+  fee             Decimal      @db.Decimal(19, 2)
+  total           Decimal      @db.Decimal(19, 2)
+  state           PaymentState
+  rejectionReason String?      @map("rejection_reason") @db.VarChar(191)
+  failureReason   String?      @map("failure_reason") @db.VarChar(191)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.DateTime(3)
+
+  customer                  Account                    @relation("PaymentCustomer", fields: [customerId], references: [id])
+  payer                     Account                    @relation("PaymentPayer", fields: [payerId], references: [id])
+  agent                     Account?                   @relation("PaymentAgent", fields: [agentId], references: [id])
+  billerService             BillerService              @relation(fields: [billerServiceId], references: [id])
+  inquiry                   Inquiry?                   @relation(fields: [inquiryId], references: [id])
+  hold                      Hold?
+  ledgerEntries             LedgerEntry[]
+  transitions               PaymentTransition[]
+  idempotencyRecord         IdempotencyRecord?
+  callbacks                 BillerCallback[]
+  events                    BillerEvent[]
+  responseLogs              BillerResponseLog[]
+  notifications             Notification[]
+  reconciliationDifferences ReconciliationDifference[]
+
+  @@index([customerId])
+  @@index([payerId, createdAt])
+  @@index([payerId, state, createdAt])
+  @@index([agentId])
+  @@index([billerServiceId])
+  @@map("payment")
+}
+
+model PaymentTransition {
+  id         String   @id @default(uuid()) @db.Char(36)
+  paymentId  String   @map("payment_id") @db.Char(36)
+  fromState  String?  @map("from_state") @db.VarChar(50)
+  toState    String   @map("to_state") @db.VarChar(50)
+  event      String   @db.VarChar(191)
+  reason     String?  @db.VarChar(191)
+  occurredAt DateTime @map("occurred_at") @db.DateTime(3)
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@map("payment_transition")
+}
+
+model IdempotencyRecord {
+  id                 String   @id @default(uuid()) @db.Char(36)
+  customerId         String   @map("customer_id") @db.Char(36)
+  idempotencyKey     String   @map("idempotency_key") @db.VarChar(191)
+  requestFingerprint String   @map("request_fingerprint") @db.VarChar(191)
+  paymentId          String   @unique @map("payment_id") @db.Char(36)
+  createdAt          DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  customer Account @relation(fields: [customerId], references: [id])
+  payment  Payment @relation(fields: [paymentId], references: [id])
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId])
+  @@map("idempotency_record")
+}
+
+model BillerCallback {
+  id               String                @id @default(uuid()) @db.Char(36)
+  paymentId        String?               @map("payment_id") @db.Char(36)
+  paymentReference String                @map("payment_reference") @db.VarChar(191)
+  result           String                @db.VarChar(191)
+  outcome          BillerCallbackOutcome
+  ignoreReason     String?               @map("ignore_reason") @db.VarChar(191)
+  receivedAt       DateTime              @default(now()) @map("received_at") @db.DateTime(3)
+
+  payment Payment? @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@index([paymentReference])
+  @@map("biller_callback")
+}
+
+model BillerEvent {
+  id               String             @id @default(uuid()) @db.Char(36)
+  paymentId        String?            @map("payment_id") @db.Char(36)
+  paymentReference String             @map("payment_reference") @db.VarChar(191)
+  eventType        String             @map("event_type") @db.VarChar(191)
+  outcome          BillerEventOutcome
+  ignoreReason     String             @map("ignore_reason") @db.VarChar(191)
+  receivedAt       DateTime           @default(now()) @map("received_at") @db.DateTime(3)
+
+  payment Payment? @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@index([paymentReference])
+  @@map("biller_event")
+}
+
+model BillerResponseLog {
+  id            String         @id @default(uuid()) @db.Char(36)
+  paymentId     String         @map("payment_id") @db.Char(36)
+  callType      BillerCallType @map("call_type")
+  attemptNumber Int            @map("attempt_number")
+  request       String         @db.Text
+  response      String         @db.Text
+  receivedAt    DateTime       @map("received_at") @db.DateTime(3)
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@map("biller_response_log")
+}
+
+model Notification {
+  id          String              @id @default(uuid()) @db.Char(36)
+  paymentId   String              @map("payment_id") @db.Char(36)
+  recipientId String              @map("recipient_id") @db.Char(36)
+  channel     NotificationChannel
+  templateId  String              @map("template_id") @db.VarChar(191)
+  body        String              @db.Text
+  status      NotificationStatus  @default(PENDING)
+  createdAt   DateTime            @default(now()) @map("created_at") @db.DateTime(3)
+
+  payment   Payment               @relation(fields: [paymentId], references: [id])
+  recipient Account               @relation(fields: [recipientId], references: [id])
+  attempts  NotificationAttempt[]
+
+  @@index([paymentId])
+  @@index([recipientId])
+  @@map("notification")
+}
+
+model NotificationAttempt {
+  id             String   @id @default(uuid()) @db.Char(36)
+  notificationId String   @map("notification_id") @db.Char(36)
+  attemptNumber  Int      @map("attempt_number")
+  attemptedAt    DateTime @map("attempted_at") @db.DateTime(3)
+  success        Boolean
+  error          String?  @db.VarChar(191)
+
+  notification Notification @relation(fields: [notificationId], references: [id])
+
+  @@index([notificationId])
+  @@map("notification_attempt")
+}
+
+model SettlementFile {
+  id         String   @id @default(uuid()) @db.Char(36)
+  billerId   String   @map("biller_id") @db.Char(36)
+  fileDate   DateTime @map("file_date") @db.Date
+  receivedAt DateTime @default(now()) @map("received_at") @db.DateTime(3)
+
+  biller                    Biller                     @relation(fields: [billerId], references: [id])
+  lines                     SettlementLine[]
+  reconciliationDifferences ReconciliationDifference[]
+
+  @@unique([billerId, fileDate])
+  @@index([billerId])
+  @@map("settlement_file")
+}
+
+model SettlementLine {
+  id               String  @id @default(uuid()) @db.Char(36)
+  settlementFileId String  @map("settlement_file_id") @db.Char(36)
+  paymentReference String  @map("payment_reference") @db.VarChar(191)
+  amount           Decimal @db.Decimal(19, 2)
+  status           String  @db.VarChar(50)
+
+  settlementFile SettlementFile @relation(fields: [settlementFileId], references: [id])
+
+  @@index([settlementFileId])
+  @@index([paymentReference])
+  @@map("settlement_line")
+}
+
+model ReconciliationDifference {
+  id               String                       @id @default(uuid()) @db.Char(36)
+  reportDate       DateTime                     @map("report_date") @db.Date
+  settlementFileId String?                      @map("settlement_file_id") @db.Char(36)
+  paymentId        String?                      @map("payment_id") @db.Char(36)
+  paymentReference String                       @map("payment_reference") @db.VarChar(191)
+  type             ReconciliationDifferenceType
+  paylinkAmount    Decimal?                     @map("paylink_amount") @db.Decimal(19, 2)
+  fileAmount       Decimal?                     @map("file_amount") @db.Decimal(19, 2)
+  paylinkState     String?                      @map("paylink_state") @db.VarChar(50)
+  reviewStatus     String                       @map("review_status") @db.VarChar(50)
+  createdAt        DateTime                     @default(now()) @map("created_at") @db.DateTime(3)
+
+  settlementFile SettlementFile? @relation(fields: [settlementFileId], references: [id])
+  payment        Payment?        @relation(fields: [paymentId], references: [id])
+
+  @@index([settlementFileId])
+  @@index([paymentId])
+  @@index([paymentReference])
+  @@map("reconciliation_difference")
+}
+
+model AuditRecord {
+  id          String         @id @default(uuid()) @db.Char(36)
+  actorType   AuditActorType @map("actor_type")
+  actorId     String?        @map("actor_id") @db.Char(36)
+  action      String         @db.VarChar(191)
+  reason      String         @db.VarChar(191)
+  subjectType String         @map("subject_type") @db.VarChar(191)
+  subjectId   String         @map("subject_id") @db.Char(36)
+  amount      Decimal?       @db.Decimal(19, 2)
+  oldValue    String?        @map("old_value") @db.VarChar(191)
+  newValue    String?        @map("new_value") @db.VarChar(191)
+  occurredAt  DateTime       @map("occurred_at") @db.DateTime(3)
+
+  actor Account? @relation("AuditActor", fields: [actorId], references: [id])
+
+  @@index([subjectType, subjectId])
+  @@index([actorId])
+  @@map("audit_record")
+}
+
+model ConfigurationSetting {
+  id        String   @id @default(uuid()) @db.Char(36)
+  key       String   @unique @db.VarChar(191)
+  value     String   @db.VarChar(191)
+  updatedBy String   @map("updated_by") @db.Char(36)
+  updatedAt DateTime @map("updated_at") @db.DateTime(3)
+
+  updater Account @relation("ConfigurationUpdatedBy", fields: [updatedBy], references: [id])
+
+  @@index([updatedBy])
+  @@map("configuration_setting")
 }
