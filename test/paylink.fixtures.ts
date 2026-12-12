@@ -4,6 +4,7 @@ import {
   FeeType,
   LedgerEntryType,
   PaymentState,
+  Prisma,
   TopUpMethod,
   VerificationLevel,
 } from '@prisma/client';
@@ -182,8 +183,28 @@ export async function createTestPayment(
   return payment.id;
 }
 
-export async function cleanupTestFixtures(
+/** Atomically removes only this fixture scope's rows; demo seed data is untouched. */
+export async function resetTestDatabase(
   prisma: PrismaClient,
+  scope: FixtureScope,
+): Promise<void> {
+  await prisma.$transaction(async (transaction) => {
+    await deleteTestFixtureRows(transaction, scope);
+  });
+
+  scope.accountIds.clear();
+  scope.walletIds.clear();
+  scope.topUpIds.clear();
+  scope.ledgerEntryIds.clear();
+  scope.billerIds.clear();
+  scope.billerServiceIds.clear();
+  scope.paymentIds.clear();
+  scope.configurationSettingIds.clear();
+  scope.auditRecordIds.clear();
+}
+
+async function deleteTestFixtureRows(
+  prisma: Prisma.TransactionClient,
   scope: FixtureScope,
 ): Promise<void> {
   if (scope.auditRecordIds.size > 0) {
@@ -294,14 +315,4 @@ export async function cleanupTestFixtures(
       where: { id: { in: [...scope.accountIds] } },
     });
   }
-
-  scope.accountIds.clear();
-  scope.walletIds.clear();
-  scope.topUpIds.clear();
-  scope.ledgerEntryIds.clear();
-  scope.billerIds.clear();
-  scope.billerServiceIds.clear();
-  scope.paymentIds.clear();
-  scope.configurationSettingIds.clear();
-  scope.auditRecordIds.clear();
 }

@@ -3,10 +3,10 @@ import { Test } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  cleanupTestFixtures,
   createFixtureScope,
   createTestAccount,
-} from '../../test-utils/paylink.fixtures';
+  resetTestDatabase,
+} from '../../../test/paylink.fixtures';
 import { ConfigurationModule } from './configuration.module';
 import { ConfigurationService } from './configuration.service';
 
@@ -34,7 +34,7 @@ describe('ConfigurationService MySQL integration', () => {
 
   afterEach(async () => {
     configuration.invalidate();
-    await cleanupTestFixtures(prisma, fixtures);
+    await resetTestDatabase(prisma, fixtures);
   });
 
   afterAll(async () => {

@@ -7,9 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  cleanupTestFixtures,
   createFixtureScope,
-} from '../../test-utils/paylink.fixtures';
+  resetTestDatabase,
+} from '../../../test/paylink.fixtures';
 import { CONFIGURATION_KEYS } from '../configuration';
 import { WalletService } from './wallet.service';
 
@@ -36,7 +36,7 @@ describe('POST /accounts (MySQL)', () => {
   });
 
   afterEach(async () => {
-    await cleanupTestFixtures(prisma, fixtures);
+    await resetTestDatabase(prisma, fixtures);
   });
 
   afterAll(async () => {

@@ -10,12 +10,12 @@ import { Test } from '@nestjs/testing';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  cleanupTestFixtures,
   createFixtureScope,
   createTestAccount,
   createTestLedgerEntry,
   createTestPayment,
-} from '../../test-utils/paylink.fixtures';
+  resetTestDatabase,
+} from '../../../test/paylink.fixtures';
 import { WalletService } from './wallet.service';
 
 describe('Wallet hold lifecycle (MySQL)', () => {
@@ -41,7 +41,7 @@ describe('Wallet hold lifecycle (MySQL)', () => {
   });
 
   afterEach(async () => {
-    await cleanupTestFixtures(prisma, fixtures);
+    await resetTestDatabase(prisma, fixtures);
   });
 
   afterAll(async () => {

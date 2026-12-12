@@ -4,11 +4,11 @@ import Decimal from 'decimal.js';
 import { AppModule } from '../app.module';
 import { PrismaService } from './prisma.service';
 import {
-  cleanupTestFixtures,
   createFixtureScope,
   createTestAccount,
   createTestLedgerEntry,
-} from '../test-utils/paylink.fixtures';
+  resetTestDatabase,
+} from '../../test/paylink.fixtures';
 
 describe('MySQL connection smoke test', () => {
   let app: INestApplication | undefined;
@@ -32,7 +32,7 @@ describe('MySQL connection smoke test', () => {
   });
 
   afterEach(async () => {
-    await cleanupTestFixtures(prisma, fixtures);
+    await resetTestDatabase(prisma, fixtures);
   });
 
   afterAll(async () => {

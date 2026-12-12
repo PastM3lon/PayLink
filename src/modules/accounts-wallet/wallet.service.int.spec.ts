@@ -4,12 +4,12 @@ import Decimal from 'decimal.js';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../../app.module';
 import {
-  cleanupTestFixtures,
   createFixtureScope,
   createTestAccount,
   createTestLedgerEntry,
   createTestPayment,
-} from '../../test-utils/paylink.fixtures';
+  resetTestDatabase,
+} from '../../../test/paylink.fixtures';
 import { PrismaService } from '../../prisma/prisma.service';
 import { WalletService } from './wallet.service';
 
@@ -37,7 +37,7 @@ describe('WalletService MySQL integration', () => {
   });
 
   afterEach(async () => {
-    await cleanupTestFixtures(prisma, fixtures);
+    await resetTestDatabase(prisma, fixtures);
   });
 
   afterAll(async () => {
