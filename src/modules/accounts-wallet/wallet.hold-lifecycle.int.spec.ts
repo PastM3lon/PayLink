@@ -96,38 +96,38 @@ describe('Wallet hold lifecycle (MySQL)', () => {
       return adminWallet.id;
     }
 
-    it('places the full payment total and reports US-12 AC-1 Decimal balances', async () => {
-      const account = await createTestAccount(prisma, fixtures);
-      await createTestLedgerEntry(
-        prisma,
-        fixtures,
-        account.walletId,
-        new Decimal('1000.00'),
-      );
-      const paymentId = await createTestPayment(
-        prisma,
-        fixtures,
-        account.accountId,
-        new Decimal('352.50'),
-      );
-      const result = await walletService.placeHold({
-        accountId: account.accountId,
-        paymentId,
-        idempotencyKey: 'us12-ac1',
-        amount: new Decimal('352.50'),
-      });
-      const balances = await walletService.getBalances(account.walletId);
-
-      expect(result.ok).toBe(true);
-      expect(balances.availableBalance).toBeInstanceOf(Decimal);
-      expect(balances.heldBalance).toBeInstanceOf(Decimal);
-      expect(balances.availableBalance.toFixed(2)).toBe('647.50');
-      expect(balances.heldBalance.toFixed(2)).toBe('352.50');
-    });
-
     const admin = await createTestAccount(prisma, fixtures, AccountRole.ADMIN);
     return admin.walletId;
   }
+
+  it('places the full payment total and reports US-12 AC-1 Decimal balances', async () => {
+    const account = await createTestAccount(prisma, fixtures);
+    await createTestLedgerEntry(
+      prisma,
+      fixtures,
+      account.walletId,
+      new Decimal('1000.00'),
+    );
+    const paymentId = await createTestPayment(
+      prisma,
+      fixtures,
+      account.accountId,
+      new Decimal('352.50'),
+    );
+    const result = await walletService.placeHold({
+      accountId: account.accountId,
+      paymentId,
+      idempotencyKey: 'us12-ac1',
+      amount: new Decimal('352.50'),
+    });
+    const balances = await walletService.getBalances(account.walletId);
+
+    expect(result.ok).toBe(true);
+    expect(balances.availableBalance).toBeInstanceOf(Decimal);
+    expect(balances.heldBalance).toBeInstanceOf(Decimal);
+    expect(balances.availableBalance.toFixed(2)).toBe('647.50');
+    expect(balances.heldBalance.toFixed(2)).toBe('352.50');
+  });
 
   it('accepts a caller transaction and returns an insufficient-funds result instead of throwing', async () => {
     const account = await createTestAccount(prisma, fixtures);
@@ -268,6 +268,7 @@ describe('Wallet hold lifecycle (MySQL)', () => {
   it('credits optional commission to the agent wallet in the same confirmation', async () => {
     const agent = await createTestAccount(prisma, fixtures, AccountRole.AGENT);
     const held = await createHeldPayment(new Decimal('352.50'), agent.accountId);
+    await getPlatformAdminWalletId();
 
     await prisma.payment.update({
       where: { id: held.paymentId },
