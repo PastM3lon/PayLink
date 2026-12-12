@@ -1,3 +1,4 @@
+export { AccountsWalletModule } from './accounts-wallet.module';
 export { AccountContext } from './account-context.guard';
 export { AccountService } from './account.service';
 export { LedgerRepository } from './ledger.repository';
@@ -26,4 +27,13 @@ export type {
   WalletBalance,
   WalletTransactionsPage,
 } from './wallet.types';
-export type { TopUpRequestDto } from './top-up.dto';
+export {
+  AccountCreatedResponseDto,
+  RegisterAccountDto,
+} from './account.dto';
+export { TopUpRequestDto, TopUpResponseDto } from './top-up.dto';
+export {
+  WalletBalanceResponseDto,
+  WalletTransactionEntryResponseDto,
+  WalletTransactionsResponseDto,
+} from './wallet.dto';

@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
-import { AccountsWalletModule } from './modules/accounts-wallet/accounts-wallet.module';
+import { AccountsWalletModule } from './modules/accounts-wallet';
 import { DomainExceptionFilter } from './shared/domain-exception.filter';
 import { AccountContext } from './shared/auth/account-context.guard';
 
