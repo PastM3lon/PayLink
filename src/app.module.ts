@@ -1,11 +1,17 @@
 import { Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
-import { WalletService } from './modules/accounts-wallet/wallet.service';
+import { AccountsWalletModule } from './modules/accounts-wallet/accounts-wallet.module';
+import { DomainExceptionFilter } from './shared/domain-exception.filter';
+import { AccountContext } from './shared/auth/account-context.guard';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, AccountsWalletModule],
   controllers: [HealthController],
-  providers: [WalletService],
+  providers: [
+    { provide: APP_FILTER, useClass: DomainExceptionFilter },
+    { provide: APP_GUARD, useClass: AccountContext },
+  ],
 })
 export class AppModule {}
