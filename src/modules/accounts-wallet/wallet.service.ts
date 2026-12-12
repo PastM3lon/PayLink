@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
+  AccountRole,
   AuditActorType,
   HoldStatus,
   LedgerEntry,
@@ -15,6 +16,7 @@ import {
   CaptureHoldInput,
   ConfirmHoldOptions,
   ConfirmHoldResult,
+  InsufficientFundsHoldResult,
   LedgerActor,
   PaymentHold,
   PlaceHoldInput,
@@ -31,6 +33,33 @@ interface LedgerBalanceRow {
   ledgerBalance: Prisma.Decimal;
   availableBalance: Prisma.Decimal;
   heldBalance: Prisma.Decimal;
+}
+
+interface LockedHoldRow {
+  id: string;
+  walletId: string;
+  paymentId: string;
+  amount: Prisma.Decimal;
+  status: HoldStatus;
+}
+
+async function lockWalletRow(
+  transaction: Prisma.TransactionClient,
+  walletId: string,
+): Promise<void> {
+  const wallets = await transaction.$queryRaw<Array<{ id: string }>>`
+    SELECT id
+    FROM wallet
+    WHERE id = ${walletId}
+    FOR UPDATE
+  `;
+  if (!wallets[0]) {
+    throw new DomainError(
+      'WALLET_NOT_FOUND',
+      'Wallet was not found',
+      HttpStatus.NOT_FOUND,
+    );
+  }
 }
 
 async function getLedgerBalances(
@@ -105,14 +134,13 @@ export class WalletService {
   ) {}
 
   /**
-   * Places a hold on available funds inside a database transaction.
+   * Reserves available funds, returning insufficiency as a result rather than an exception.
    */
   async placeHold(
     input: PlaceHoldInput,
-    _tx?: Prisma.TransactionClient,
+    tx?: Prisma.TransactionClient,
   ): Promise<PlaceHoldResult> {
-    void _tx;
-    if (!input.amount.isFinite() || !input.amount.isPositive()) {
+    if (!input.amount.isFinite() || !input.amount.greaterThan(0)) {
       throw new DomainError(
         'INVALID_HOLD_AMOUNT',
         'Hold amount must be a positive finite amount',
@@ -128,7 +156,9 @@ export class WalletService {
       );
     }
 
-    return this.prisma.$transaction(async (transaction) => {
+    const operation = async (
+      transaction: Prisma.TransactionClient,
+    ): Promise<PlaceHoldResult> => {
       const wallets = await transaction.$queryRaw<Array<{ id: string }>>`
         SELECT id
         FROM wallet
@@ -201,15 +231,13 @@ export class WalletService {
       const balance = await getLedgerBalances(transaction, wallet.id);
       const availableBalance = balance.availableBalance;
       if (availableBalance.lessThan(input.amount)) {
-        throw new DomainError(
-          'INSUFFICIENT_FUNDS',
-          'Wallet has insufficient available funds',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          {
-            availableBalance: availableBalance.toFixed(2),
-            requestedAmount: input.amount.toFixed(2),
-          },
-        );
+        const insufficient: InsufficientFundsHoldResult = {
+          ok: false,
+          code: 'INSUFFICIENT_FUNDS',
+          availableBalance: new Decimal(availableBalance.toString()),
+          requestedAmount: new Decimal(input.amount.toString()),
+        };
+        return insufficient;
       }
 
       const now = new Date();
@@ -255,35 +283,318 @@ export class WalletService {
         amount: new Decimal(hold.amount.toString()),
         status: 'HELD',
       };
-    });
+    };
+
+    return tx ? operation(tx) : this.prisma.$transaction(operation);
   }
 
-  /**
-   * Releases funds reserved by a hold.
-   */
+  /** Releases an active hold and its funds atomically. */
   releaseHold(
-    _holdId: string,
-    _tx?: Prisma.TransactionClient,
+    holdId: string,
+    tx?: Prisma.TransactionClient,
   ): Promise<ReleaseHoldResult> {
-    void _holdId;
-    void _tx;
-    throw new Error('Not implemented: WalletService.releaseHold');
+    const operation = async (
+      transaction: Prisma.TransactionClient,
+    ): Promise<ReleaseHoldResult> => {
+      const hold = await this.lockHoldWalletAndRow(transaction, holdId);
+      if (hold.status === HoldStatus.RELEASED) {
+        return { released: false };
+      }
+      if (hold.status !== HoldStatus.ACTIVE) {
+        throw new DomainError(
+          'HOLD_NOT_ACTIVE',
+          'Only an active hold can be released',
+          HttpStatus.CONFLICT,
+          { holdId, status: hold.status },
+        );
+      }
+
+      const now = new Date();
+      await transaction.hold.update({
+        where: { id: hold.id },
+        data: { status: HoldStatus.RELEASED, closedAt: now },
+      });
+      await this.ledgerRepository.append(transaction, {
+        walletId: hold.walletId,
+        paymentId: hold.paymentId,
+        type: LedgerEntryType.RELEASE,
+        amount: new Decimal(hold.amount.toString()),
+        reason: 'Funds released after payment failure',
+        createdAt: now,
+      });
+      await transaction.auditRecord.create({
+        data: {
+          actorType: AuditActorType.SYSTEM,
+          actorId: null,
+          action: 'WALLET_HOLD_RELEASED',
+          reason: 'Funds released after payment failure',
+          subjectType: 'payment',
+          subjectId: hold.paymentId,
+          amount: new Prisma.Decimal(hold.amount.toString()),
+          occurredAt: now,
+        },
+      });
+      return { released: true };
+    };
+
+    return tx ? operation(tx) : this.prisma.$transaction(operation);
   }
 
-  confirmHold(
-    _holdId: string,
-    _options: ConfirmHoldOptions,
-    _tx?: Prisma.TransactionClient,
+  /** Charges an active hold and records fee income and optional agent commission atomically. */
+  async confirmHold(
+    holdId: string,
+    options: ConfirmHoldOptions,
+    tx?: Prisma.TransactionClient,
   ): Promise<ConfirmHoldResult> {
-    void _holdId;
-    void _options;
-    void _tx;
-    throw new Error('Not implemented: WalletService.confirmHold');
+    const validateAmount = (amount: Decimal, field: string): void => {
+      if (!amount.isFinite() || amount.lessThan(0) || amount.decimalPlaces() > 2) {
+        throw new DomainError(
+          'INVALID_HOLD_CONFIRMATION_AMOUNT',
+          `${field} must be a non-negative amount with no more than two decimal places`,
+          HttpStatus.BAD_REQUEST,
+          { field },
+        );
+      }
+    };
+    validateAmount(options.fee, 'fee');
+    if (options.commission) {
+      validateAmount(options.commission, 'commission');
+      if (options.commission.greaterThan(options.fee)) {
+        throw new DomainError(
+          'INVALID_HOLD_CONFIRMATION_AMOUNT',
+          'Commission cannot exceed the fee',
+          HttpStatus.BAD_REQUEST,
+          { field: 'commission' },
+        );
+      }
+    }
+
+    const operation = async (
+      transaction: Prisma.TransactionClient,
+    ): Promise<ConfirmHoldResult> => {
+      const hold = await this.lockHoldWalletAndRow(transaction, holdId);
+      if (hold.status === HoldStatus.CHARGED) {
+        return { confirmed: false };
+      }
+      if (hold.status !== HoldStatus.ACTIVE) {
+        throw new DomainError(
+          'HOLD_NOT_ACTIVE',
+          'Only an active hold can be confirmed',
+          HttpStatus.CONFLICT,
+          { holdId, status: hold.status },
+        );
+      }
+
+      const payment = await transaction.payment.findUnique({
+        where: { id: hold.paymentId },
+        select: { payerId: true, total: true, fee: true, agentId: true },
+      });
+      if (!payment || !payment.total.equals(hold.amount)) {
+        throw new DomainError(
+          'HOLD_PAYMENT_MISMATCH',
+          'The hold does not match its payment',
+          HttpStatus.CONFLICT,
+          { holdId, paymentId: hold.paymentId },
+        );
+      }
+      if (!payment.fee.equals(options.fee)) {
+        throw new DomainError(
+          'PAYMENT_FEE_MISMATCH',
+          'Confirmation fee must match the payment fee',
+          HttpStatus.CONFLICT,
+          { paymentId: hold.paymentId },
+        );
+      }
+
+      const payerWallet = await transaction.wallet.findUnique({
+        where: { id: hold.walletId },
+        select: { accountId: true },
+      });
+      if (!payerWallet || payerWallet.accountId !== payment.payerId) {
+        throw new DomainError(
+          'HOLD_PAYMENT_MISMATCH',
+          'The hold wallet does not belong to the payment payer',
+          HttpStatus.CONFLICT,
+          { holdId, paymentId: hold.paymentId },
+        );
+      }
+
+      let feeWalletId: string | undefined;
+      if (options.fee.greaterThan(0)) {
+        // The seeded ADMIN wallet is the platform fee-income account.
+        const platformAccount = await transaction.account.findFirst({
+          where: { role: AccountRole.ADMIN },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { wallet: { select: { id: true } } },
+        });
+        if (!platformAccount?.wallet) {
+          throw new DomainError(
+            'PLATFORM_FEE_WALLET_NOT_FOUND',
+            'A platform ADMIN wallet is required to record fee income',
+            HttpStatus.INTERNAL_SERVER_ERROR,
+          );
+        }
+        feeWalletId = platformAccount.wallet.id;
+      }
+
+      let agentWalletId: string | undefined;
+      if (options.commission?.greaterThan(0)) {
+        if (!payment.agentId) {
+          throw new DomainError(
+            'PAYMENT_AGENT_REQUIRED',
+            'A payment agent is required to credit commission',
+            HttpStatus.CONFLICT,
+            { paymentId: hold.paymentId },
+          );
+        }
+        const agent = await transaction.account.findUnique({
+          where: { id: payment.agentId },
+          select: { role: true, wallet: { select: { id: true } } },
+        });
+        if (agent?.role !== AccountRole.AGENT || !agent.wallet) {
+          throw new DomainError(
+            'AGENT_WALLET_NOT_FOUND',
+            'The payment agent wallet was not found',
+            HttpStatus.CONFLICT,
+            { paymentId: hold.paymentId, agentId: payment.agentId },
+          );
+        }
+        agentWalletId = agent.wallet.id;
+      }
+
+      const recipientWalletIds = [...new Set(
+        [feeWalletId, agentWalletId].filter(
+          (walletId): walletId is string =>
+            walletId !== undefined && walletId !== hold.walletId,
+        ),
+      )].sort();
+      for (const walletId of recipientWalletIds) {
+        await lockWalletRow(transaction, walletId);
+      }
+
+      const now = new Date();
+      await transaction.hold.update({
+        where: { id: hold.id },
+        data: { status: HoldStatus.CHARGED, closedAt: now },
+      });
+      await this.ledgerRepository.append(transaction, {
+        walletId: hold.walletId,
+        paymentId: hold.paymentId,
+        type: LedgerEntryType.FINAL_CHARGE,
+        amount: new Decimal(hold.amount.toString()),
+        reason: 'Payment confirmed by biller',
+        createdAt: now,
+      });
+      await transaction.auditRecord.create({
+        data: {
+          actorType: AuditActorType.SYSTEM,
+          actorId: null,
+          action: 'WALLET_HOLD_CONFIRMED',
+          reason: 'Payment confirmed by biller',
+          subjectType: 'payment',
+          subjectId: hold.paymentId,
+          amount: new Prisma.Decimal(hold.amount.toString()),
+          occurredAt: now,
+        },
+      });
+
+      if (feeWalletId && options.fee.greaterThan(0)) {
+        await this.ledgerRepository.append(transaction, {
+          walletId: feeWalletId,
+          paymentId: hold.paymentId,
+          type: LedgerEntryType.FEE_INCOME,
+          amount: options.fee,
+          reason: 'Payment fee income',
+          createdAt: now,
+        });
+        await transaction.auditRecord.create({
+          data: {
+            actorType: AuditActorType.SYSTEM,
+            actorId: null,
+            action: 'PAYMENT_FEE_INCOME_CREDITED',
+            reason: 'Payment fee income',
+            subjectType: 'payment',
+            subjectId: hold.paymentId,
+            amount: new Prisma.Decimal(options.fee.toFixed(2)),
+            occurredAt: now,
+          },
+        });
+      }
+
+      if (agentWalletId && options.commission?.greaterThan(0) && payment.agentId) {
+        await this.ledgerRepository.append(transaction, {
+          walletId: agentWalletId,
+          paymentId: hold.paymentId,
+          agentId: payment.agentId,
+          type: LedgerEntryType.COMMISSION,
+          amount: options.commission,
+          reason: 'Agent commission for completed payment',
+          createdAt: now,
+        });
+        await transaction.auditRecord.create({
+          data: {
+            actorType: AuditActorType.SYSTEM,
+            actorId: null,
+            action: 'AGENT_COMMISSION_CREDITED',
+            reason: 'Agent commission for completed payment',
+            subjectType: 'payment',
+            subjectId: hold.paymentId,
+            amount: new Prisma.Decimal(options.commission.toFixed(2)),
+            occurredAt: now,
+          },
+        });
+      }
+
+      return { confirmed: true };
+    };
+
+    return tx ? operation(tx) : this.prisma.$transaction(operation);
   }
 
-  getHoldByPaymentId(_paymentId: string): Promise<PaymentHold | null> {
-    void _paymentId;
-    throw new Error('Not implemented: WalletService.getHoldByPaymentId');
+  /** Finds the hold for a payment, or returns null when no hold was created. */
+  getHoldByPaymentId(paymentId: string): Promise<PaymentHold | null> {
+    return this.prisma.hold.findUnique({ where: { paymentId } });
+  }
+
+  private async lockHoldWalletAndRow(
+    transaction: Prisma.TransactionClient,
+    holdId: string,
+  ): Promise<LockedHoldRow> {
+    const holdReference = await transaction.hold.findUnique({
+      where: { id: holdId },
+      select: { walletId: true },
+    });
+    if (!holdReference) {
+      throw new DomainError(
+        'HOLD_NOT_FOUND',
+        'Hold was not found',
+        HttpStatus.NOT_FOUND,
+        { holdId },
+      );
+    }
+
+    await lockWalletRow(transaction, holdReference.walletId);
+    const [hold] = await transaction.$queryRaw<LockedHoldRow[]>`
+      SELECT
+        id,
+        wallet_id AS walletId,
+        payment_id AS paymentId,
+        amount,
+        status
+      FROM hold
+      WHERE id = ${holdId}
+      FOR UPDATE
+    `;
+    if (!hold) {
+      throw new DomainError(
+        'HOLD_NOT_FOUND',
+        'Hold was not found',
+        HttpStatus.NOT_FOUND,
+        { holdId },
+      );
+    }
+
+    return hold;
   }
 
   /**
