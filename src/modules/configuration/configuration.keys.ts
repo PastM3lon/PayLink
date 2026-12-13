@@ -41,6 +41,7 @@ export const CONFIGURATION_KEYS = {
   },
   system: {
     timeZone: 'system.time_zone',
+    feeIncomeAccountId: 'fee_income_account_id',
   },
 } as const;
 

@@ -14,6 +14,10 @@ import Decimal from 'decimal.js';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DomainError } from '../../shared/domain-error';
 import {
+  CONFIGURATION_KEYS,
+  ConfigurationService,
+} from '../configuration';
+import {
   CreditLedgerEntryType,
   CaptureHoldInput,
   ConfirmHoldOptions,
@@ -192,6 +196,7 @@ export class WalletService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ledgerRepository: LedgerRepository,
+    private readonly configuration: ConfigurationService,
   ) {}
 
   /**
@@ -482,13 +487,20 @@ export class WalletService {
 
       let feeWalletId: string | undefined;
       if (options.fee.greaterThan(0)) {
-        // The seeded ADMIN wallet is the platform fee-income account.
-        const platformAccount = await transaction.account.findFirst({
-          where: { role: AccountRole.ADMIN },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: { wallet: { select: { id: true } } },
+        const feeIncomeAccountId = await this.configuration.get(
+          CONFIGURATION_KEYS.system.feeIncomeAccountId,
+        );
+        const platformAccount = await transaction.account.findUnique({
+          where: { id: feeIncomeAccountId },
+          select: {
+            role: true,
+            wallet: { select: { id: true } },
+          },
         });
-        if (!platformAccount?.wallet) {
+        if (
+          platformAccount?.role !== AccountRole.ADMIN ||
+          !platformAccount.wallet
+        ) {
           throw new DomainError(
             'PLATFORM_FEE_WALLET_NOT_FOUND',
             'A platform ADMIN wallet is required to record fee income',

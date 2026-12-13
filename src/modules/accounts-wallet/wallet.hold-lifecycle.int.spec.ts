@@ -9,6 +9,8 @@ import Decimal from 'decimal.js';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CONFIGURATION_KEYS } from '../configuration';
+import { ConfigurationService } from '../configuration/configuration.service';
 import {
   createFixtureScope,
   createTestAccount,
@@ -22,7 +24,12 @@ describe('Wallet hold lifecycle (MySQL)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let walletService: WalletService;
+  let configuration: ConfigurationService;
   let fixtures = createFixtureScope();
+  let originalFeeIncomeSetting:
+    | { value: string; updatedBy: string }
+    | null = null;
+  let feeIncomeSettingCaptured = false;
 
   jest.setTimeout(60_000);
 
@@ -34,13 +41,25 @@ describe('Wallet hold lifecycle (MySQL)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     walletService = app.get(WalletService);
+    configuration = app.get(ConfigurationService);
   });
 
   beforeEach(() => {
     fixtures = createFixtureScope();
+    originalFeeIncomeSetting = null;
+    feeIncomeSettingCaptured = false;
   });
 
   afterEach(async () => {
+    if (feeIncomeSettingCaptured && originalFeeIncomeSetting) {
+      await prisma.configurationSetting.update({
+        where: { key: CONFIGURATION_KEYS.system.feeIncomeAccountId },
+        data: originalFeeIncomeSetting,
+      });
+    }
+    if (feeIncomeSettingCaptured) {
+      configuration.invalidate(CONFIGURATION_KEYS.system.feeIncomeAccountId);
+    }
     await resetTestDatabase(prisma, fixtures);
   });
 
@@ -87,17 +106,51 @@ describe('Wallet hold lifecycle (MySQL)', () => {
   }
 
   async function getPlatformAdminWalletId(): Promise<string> {
-    const adminWallet = await prisma.wallet.findFirst({
-      where: { account: { is: { role: AccountRole.ADMIN } } },
-      orderBy: { accountId: 'asc' },
-      select: { id: true },
+    const decoyAdmin = await createTestAccount(
+      prisma,
+      fixtures,
+      AccountRole.ADMIN,
+    );
+    await prisma.account.update({
+      where: { id: decoyAdmin.accountId },
+      data: { createdAt: new Date('2000-01-01T00:00:00.000Z') },
     });
-    if (adminWallet) {
-      return adminWallet.id;
+    const configuredAdmin = await createTestAccount(
+      prisma,
+      fixtures,
+      AccountRole.ADMIN,
+    );
+    const key = CONFIGURATION_KEYS.system.feeIncomeAccountId;
+    const existing = await prisma.configurationSetting.findUnique({
+      where: { key },
+      select: { value: true, updatedBy: true },
+    });
+    if (!feeIncomeSettingCaptured) {
+      originalFeeIncomeSetting = existing;
+      feeIncomeSettingCaptured = true;
     }
 
-    const admin = await createTestAccount(prisma, fixtures, AccountRole.ADMIN);
-    return admin.walletId;
+    if (existing) {
+      await prisma.configurationSetting.update({
+        where: { key },
+        data: {
+          value: configuredAdmin.accountId,
+          updatedBy: decoyAdmin.accountId,
+        },
+      });
+    } else {
+      const setting = await prisma.configurationSetting.create({
+        data: {
+          key,
+          value: configuredAdmin.accountId,
+          updatedBy: decoyAdmin.accountId,
+          updatedAt: new Date(),
+        },
+      });
+      fixtures.configurationSettingIds.add(setting.id);
+    }
+    configuration.invalidate(key);
+    return configuredAdmin.walletId;
   }
 
   it('places the full payment total and reports US-12 AC-1 Decimal balances', async () => {
@@ -262,6 +315,7 @@ describe('Wallet hold lifecycle (MySQL)', () => {
       .toHaveLength(1);
     expect(feeEntries).toHaveLength(1);
     expect(feeEntries[0].amount.toFixed(2)).toBe('2.50');
+    expect(feeEntries[0].walletId).toBe(feeWalletId);
     expect(audits).toHaveLength(3);
   });
 

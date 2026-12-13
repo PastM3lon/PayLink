@@ -2,6 +2,7 @@ import { TopUpMethod } from '@prisma/client';
 import { Test } from '@nestjs/testing';
 import Decimal from 'decimal.js';
 import { PrismaService } from '../../prisma/prisma.service';
+import { ConfigurationService } from '../configuration/configuration.service';
 import { LedgerRepository } from './ledger.repository';
 import { WalletService } from './wallet.service';
 
@@ -13,6 +14,7 @@ describe('WalletService top-up validation', () => {
         WalletService,
         LedgerRepository,
         { provide: PrismaService, useValue: { $transaction: transaction } },
+        { provide: ConfigurationService, useValue: { get: jest.fn() } },
       ],
     }).compile();
     const service = moduleRef.get(WalletService);

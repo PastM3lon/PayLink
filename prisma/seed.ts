@@ -5,6 +5,7 @@ import {
   VerificationLevel,
 } from '@prisma/client';
 import Decimal from 'decimal.js';
+import { CONFIGURATION_KEYS } from '../src/modules/configuration';
 
 const prisma = new PrismaClient();
 
@@ -121,6 +122,20 @@ async function seedDemoData(): Promise<void> {
         },
       });
     }
+
+    await transaction.configurationSetting.upsert({
+      where: { key: CONFIGURATION_KEYS.system.feeIncomeAccountId },
+      update: {
+        value: adminId,
+        updatedBy: adminId,
+      },
+      create: {
+        key: CONFIGURATION_KEYS.system.feeIncomeAccountId,
+        value: adminId,
+        updatedBy: adminId,
+        updatedAt: new Date(),
+      },
+    });
   });
 }
 
