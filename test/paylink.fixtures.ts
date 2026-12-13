@@ -220,6 +220,10 @@ async function deleteTestFixtureRows(
   }
 
   if (scope.paymentIds.size > 0) {
+    await prisma.idempotencyRecord.deleteMany({
+      where: { paymentId: { in: [...scope.paymentIds] } },
+    });
+
     await prisma.auditRecord.deleteMany({
       where: {
         subjectType: 'payment',
