@@ -2,6 +2,7 @@ import { VerificationLevel } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DomainError } from '../../shared/domain-error';
+import { AuditLog } from '../audit';
 import {
   CONFIGURATION_CACHE_TTL_MS,
   CONFIGURATION_KEYS,
@@ -22,7 +23,7 @@ describe('ConfigurationService typed accessors', () => {
     const prisma = {
       configurationSetting: { findUnique },
     } as unknown as PrismaService;
-    service = new ConfigurationService(prisma);
+    service = new ConfigurationService(prisma, {} as AuditLog);
   });
 
   afterEach(() => {

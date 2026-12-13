@@ -3,6 +3,7 @@ import { AccountRole, AuditActorType, VerificationLevel } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DomainError } from '../../shared/domain-error';
+import { AuditLog } from '../audit';
 import { ConfigurationService } from '../configuration/configuration.service';
 import { CONFIGURATION_KEYS } from '../configuration';
 import { AccountBlockReason } from './account-block-reason';
@@ -38,6 +39,7 @@ function makeAccount(
 describe('AccountService account state', () => {
   let prisma: PrismaService;
   let configuration: ConfigurationService;
+  let auditLog: AuditLog;
   let transaction: {
     account: {
       findUnique: jest.Mock;
@@ -45,7 +47,6 @@ describe('AccountService account state', () => {
       update: jest.Mock;
       updateMany: jest.Mock;
     };
-    auditRecord: { create: jest.Mock };
   };
   let service: AccountService;
 
@@ -61,7 +62,6 @@ describe('AccountService account state', () => {
         ),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
-      auditRecord: { create: jest.fn().mockResolvedValue({ id: 'audit-id' }) },
     };
     prisma = {
       $transaction: jest.fn(
@@ -72,7 +72,10 @@ describe('AccountService account state', () => {
     configuration = {
       getDuration: jest.fn().mockResolvedValue(7),
     } as unknown as ConfigurationService;
-    service = new AccountService(prisma, configuration);
+    auditLog = {
+      record: jest.fn().mockResolvedValue(undefined),
+    } as unknown as AuditLog;
+    service = new AccountService(prisma, configuration, auditLog);
   });
 
   it('conditionally upgrades an account at the exact seven-day Cairo boundary and audits the change', async () => {
@@ -98,16 +101,18 @@ describe('AccountService account state', () => {
       },
       data: { verificationLevel: VerificationLevel.VERIFIED },
     });
-    expect(transaction.auditRecord.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
+    expect(auditLog.record).toHaveBeenCalledWith(
+      expect.objectContaining({
         actorType: AuditActorType.SYSTEM,
         actorId: null,
         action: 'ACCOUNT_VERIFICATION_UPGRADED',
         subjectType: 'account',
         subjectId: ACCOUNT_ID,
+        ownerAccountId: ACCOUNT_ID,
         occurredAt: now,
       }),
-    });
+      transaction,
+    );
   });
 
   it('does not upgrade or audit a Basic account younger than the configured threshold', async () => {
@@ -121,7 +126,7 @@ describe('AccountService account state', () => {
     await expect(service.upgradeIfEligible(account, now)).resolves.toBe(account);
 
     expect(transaction.account.updateMany).not.toHaveBeenCalled();
-    expect(transaction.auditRecord.create).not.toHaveBeenCalled();
+    expect(auditLog.record).not.toHaveBeenCalled();
   });
 
   it('leaves Basic accounts unchanged when the upgrade threshold is not configured', async () => {
@@ -139,7 +144,7 @@ describe('AccountService account state', () => {
     ).resolves.toBe(account);
 
     expect(transaction.account.updateMany).not.toHaveBeenCalled();
-    expect(transaction.auditRecord.create).not.toHaveBeenCalled();
+    expect(auditLog.record).not.toHaveBeenCalled();
   });
 
   it('does not attempt to downgrade or audit an already verified account', async () => {
@@ -175,7 +180,7 @@ describe('AccountService account state', () => {
     ).resolves.toBe(upgraded);
 
     expect(transaction.account.updateMany).toHaveBeenCalledTimes(1);
-    expect(transaction.auditRecord.create).not.toHaveBeenCalled();
+    expect(auditLog.record).not.toHaveBeenCalled();
   });
 
   it('blocks only customers and agents and records the actor, reason, and time', async () => {
@@ -193,17 +198,19 @@ describe('AccountService account state', () => {
         blockReason: AccountBlockReason.SUSPECTED_FRAUD,
       },
     });
-    expect(transaction.auditRecord.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
+    expect(auditLog.record).toHaveBeenCalledWith(
+      expect.objectContaining({
         actorType: AuditActorType.ACCOUNT,
         actorId: SUPPORT_ID,
         action: 'ACCOUNT_BLOCKED',
         reason: AccountBlockReason.SUSPECTED_FRAUD,
         subjectType: 'account',
         subjectId: ACCOUNT_ID,
+        ownerAccountId: ACCOUNT_ID,
         occurredAt: expect.any(Date),
       }),
-    });
+      transaction,
+    );
   });
 
   it('rejects attempts to manually block support or admin accounts', async () => {
@@ -219,7 +226,7 @@ describe('AccountService account state', () => {
       ),
     ).rejects.toMatchObject({ code: 'ACCOUNT_NOT_BLOCKABLE' });
     expect(transaction.account.update).not.toHaveBeenCalled();
-    expect(transaction.auditRecord.create).not.toHaveBeenCalled();
+    expect(auditLog.record).not.toHaveBeenCalled();
   });
 
   it('unblocks manually or velocity-blocked accounts and audits the actor', async () => {
@@ -234,14 +241,15 @@ describe('AccountService account state', () => {
         blockReason: null,
       },
     });
-    expect(transaction.auditRecord.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
+    expect(auditLog.record).toHaveBeenCalledWith(
+      expect.objectContaining({
         actorType: AuditActorType.ACCOUNT,
         actorId: SUPPORT_ID,
         action: 'ACCOUNT_UNBLOCKED',
         subjectType: 'account',
         subjectId: ACCOUNT_ID,
       }),
-    });
+      transaction,
+    );
   });
 });

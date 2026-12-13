@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../prisma/prisma.module';
+import { AuditModule } from '../audit';
 import { ConfigurationModule } from '../configuration';
 import { FraudChain } from './fraud-chain';
 import { FRAUD_RULES } from './fraud.tokens';
@@ -19,7 +20,7 @@ export const FRAUD_RULE_ORDER = [
 ] as const;
 
 @Module({
-  imports: [PrismaModule, ConfigurationModule],
+  imports: [PrismaModule, AuditModule, ConfigurationModule],
   providers: [
     BlockedAccountRule,
     AmountRangeRule,

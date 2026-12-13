@@ -1,8 +1,15 @@
+import type { AuditActorType, Prisma } from '@prisma/client';
+
 export interface AuditRecordInput {
+  actorType: AuditActorType;
   actorId: string | null;
   action: string;
-  entityType: string;
-  entityId: string;
+  reason: string;
+  subjectType: string;
+  subjectId: string;
   occurredAt: Date;
-  metadata: Readonly<Record<string, unknown>>;
+  ownerAccountId?: string | null;
+  amount?: Prisma.Decimal | null;
+  oldValue?: string | null;
+  newValue?: string | null;
 }

@@ -1,5 +1,6 @@
 import { AccountRole, Prisma, VerificationLevel } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AuditLog } from '../audit';
 import { ConfigurationService } from '../configuration/configuration.service';
 import { AccountService } from './account.service';
 
@@ -20,6 +21,7 @@ describe('AccountService.register', () => {
   };
   let prisma: PrismaService;
   let configuration: ConfigurationService;
+  let auditLog: AuditLog;
   let service: AccountService;
 
   beforeEach(() => {
@@ -32,7 +34,8 @@ describe('AccountService.register', () => {
       ),
     } as unknown as PrismaService;
     configuration = {} as ConfigurationService;
-    service = new AccountService(prisma, configuration);
+    auditLog = { record: jest.fn() } as unknown as AuditLog;
+    service = new AccountService(prisma, configuration, auditLog);
   });
 
   it('creates a normalized Basic customer and wallet within one transaction', async () => {

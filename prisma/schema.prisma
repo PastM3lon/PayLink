@@ -153,6 +153,7 @@ model Account {
   payerPayments                Payment[]              @relation("PaymentPayer")
   agentPayments                Payment[]              @relation("PaymentAgent")
   auditRecords                 AuditRecord[]          @relation("AuditActor")
+  ownedAuditRecords            AuditRecord[]          @relation("AuditOwner")
   updatedConfigurationSettings ConfigurationSetting[] @relation("ConfigurationUpdatedBy")
   idempotencyRecords           IdempotencyRecord[]
   notifications                Notification[]
@@ -499,22 +500,25 @@ model ReconciliationDifference {
 }
 
 model AuditRecord {
-  id          String         @id @default(uuid()) @db.Char(36)
-  actorType   AuditActorType @map("actor_type")
-  actorId     String?        @map("actor_id") @db.Char(36)
-  action      String         @db.VarChar(191)
-  reason      String         @db.VarChar(191)
-  subjectType String         @map("subject_type") @db.VarChar(191)
-  subjectId   String         @map("subject_id") @db.Char(36)
-  amount      Decimal?       @db.Decimal(19, 2)
-  oldValue    String?        @map("old_value") @db.VarChar(191)
-  newValue    String?        @map("new_value") @db.VarChar(191)
-  occurredAt  DateTime       @map("occurred_at") @db.DateTime(3)
+  id             String         @id @default(uuid()) @db.Char(36)
+  actorType      AuditActorType @map("actor_type")
+  actorId        String?        @map("actor_id") @db.Char(36)
+  action         String         @db.VarChar(191)
+  reason         String         @db.VarChar(191)
+  subjectType    String         @map("subject_type") @db.VarChar(191)
+  subjectId      String         @map("subject_id") @db.Char(36)
+  ownerAccountId String?        @map("owner_account_id") @db.Char(36)
+  amount         Decimal?       @db.Decimal(19, 2)
+  oldValue       String?        @map("old_value") @db.VarChar(191)
+  newValue       String?        @map("new_value") @db.VarChar(191)
+  occurredAt     DateTime       @map("occurred_at") @db.DateTime(3)
 
   actor Account? @relation("AuditActor", fields: [actorId], references: [id])
+  owner Account? @relation("AuditOwner", fields: [ownerAccountId], references: [id], onDelete: SetNull)
 
   @@index([subjectType, subjectId])
   @@index([actorId])
+  @@index([ownerAccountId])
   @@map("audit_record")
 }
 

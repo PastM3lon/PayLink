@@ -2,6 +2,7 @@ import { PaymentState, VerificationLevel } from '@prisma/client';
 import Decimal from 'decimal.js';
 import type { ConfigurationService } from '../../configuration/configuration.service';
 import type { Tx } from '../../accounts-wallet';
+import { AuditLog } from '../../audit';
 import type { FraudContext } from '../fraud.types';
 import { cairoDayBounds } from '../../../shared/time';
 import { AmountRangeRule } from './amount-range.rule';
@@ -180,7 +181,8 @@ describe('DailyLimitRule', () => {
 describe('VelocityRule', () => {
   it('passes when fewer than five prior attempts exist', async () => {
     const accountUpdate = jest.fn();
-    const auditCreate = jest.fn();
+    const auditRecord = jest.fn();
+    const auditLog = { record: auditRecord } as unknown as AuditLog;
     const configuration = {
       getInt: jest.fn().mockResolvedValue(5),
       getDuration: jest
@@ -190,28 +192,27 @@ describe('VelocityRule', () => {
     } as unknown as ConfigurationService;
 
     await expect(
-      new VelocityRule(configuration).evaluate(
+      new VelocityRule(configuration, auditLog).evaluate(
         context('5.00'),
         transaction({
           account: { update: accountUpdate },
           payment: { count: jest.fn().mockResolvedValue(4) },
-          auditRecord: { create: auditCreate },
         }),
       ),
     ).resolves.toEqual({ passed: true, blockAccount: false });
 
     expect(accountUpdate).not.toHaveBeenCalled();
-    expect(auditCreate).not.toHaveBeenCalled();
+    expect(auditRecord).not.toHaveBeenCalled();
   });
 
   it('blocks after five previous attempts, auditing the system action', async () => {
     const accountUpdate = jest.fn();
     const paymentCount = jest.fn().mockResolvedValue(5);
-    const auditCreate = jest.fn();
+    const auditRecord = jest.fn();
+    const auditLog = { record: auditRecord } as unknown as AuditLog;
     const tx = transaction({
       account: { update: accountUpdate },
       payment: { count: paymentCount },
-      auditRecord: { create: auditCreate },
     });
     const configuration = {
       getInt: jest.fn().mockResolvedValue(5),
@@ -222,7 +223,7 @@ describe('VelocityRule', () => {
     } as unknown as ConfigurationService;
 
     await expect(
-      new VelocityRule(configuration).evaluate(
+      new VelocityRule(configuration, auditLog).evaluate(
         context('5.00', { excludePaymentId: 'current-payment' }),
         tx,
       ),
@@ -249,15 +250,15 @@ describe('VelocityRule', () => {
         blockReason: 'too many payment attempts',
       },
     });
-    expect(auditCreate).toHaveBeenCalledWith(
+    expect(auditRecord).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
           actorType: 'SYSTEM',
           subjectType: 'account',
           subjectId: 'payer-id',
+          ownerAccountId: 'payer-id',
           occurredAt: now,
-        }),
       }),
+      tx,
     );
   });
 });

@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DomainError } from '../../shared/domain-error';
 import { isAtLeastDaysOld } from '../../shared/time';
+import { AuditLog } from '../audit';
 import { ConfigurationService } from '../configuration/configuration.service';
 import { CONFIGURATION_KEYS } from '../configuration/configuration.keys';
 import type { AccountBlockReason } from './account-block-reason';
@@ -21,6 +22,7 @@ export class AccountService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configuration: ConfigurationService,
+    private readonly auditLog: AuditLog,
   ) {}
 
   async register(input: RegisterAccountInput): Promise<RegisteredAccount> {
@@ -127,19 +129,21 @@ export class AccountService {
       });
 
       if (result.count > 0) {
-        await transaction.auditRecord.create({
-          data: {
+        await this.auditLog.record(
+          {
             actorType: AuditActorType.SYSTEM,
             actorId: null,
             action: 'ACCOUNT_VERIFICATION_UPGRADED',
             reason: `Account age reached the configured ${thresholdDays}-day threshold`,
             subjectType: 'account',
             subjectId: account.id,
+            ownerAccountId: account.id,
             oldValue: VerificationLevel.BASIC,
             newValue: VerificationLevel.VERIFIED,
             occurredAt: now,
           },
-        });
+          transaction,
+        );
       }
 
       return transaction.account.findUniqueOrThrow({
@@ -185,19 +189,21 @@ export class AccountService {
         where: { id: accountId },
         data: { blocked: true, blockReason: reason },
       });
-      await tx.auditRecord.create({
-        data: {
+      await this.auditLog.record(
+        {
           actorType: AuditActorType.ACCOUNT,
           actorId: by,
           action: 'ACCOUNT_BLOCKED',
           reason,
           subjectType: 'account',
           subjectId: accountId,
+          ownerAccountId: accountId,
           oldValue: 'blocked=false',
           newValue: `blocked=true; reason=${reason}`,
           occurredAt: now,
         },
-      });
+        tx,
+      );
 
       return { id: updated.id, blocked: updated.blocked };
     });
@@ -230,19 +236,21 @@ export class AccountService {
           blockReason: null,
         },
       });
-      await tx.auditRecord.create({
-        data: {
+      await this.auditLog.record(
+        {
           actorType: AuditActorType.ACCOUNT,
           actorId: by,
           action: 'ACCOUNT_UNBLOCKED',
           reason: 'Manual account unblock',
           subjectType: 'account',
           subjectId: accountId,
+          ownerAccountId: accountId,
           oldValue: 'blocked=true or temporarily blocked',
           newValue: 'blocked=false; blocked_until=null; block_reason=null',
           occurredAt: now,
         },
-      });
+        tx,
+      );
 
       return { id: updated.id, blocked: updated.blocked };
     });

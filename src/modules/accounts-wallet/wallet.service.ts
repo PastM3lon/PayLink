@@ -13,6 +13,7 @@ import {
 import Decimal from 'decimal.js';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DomainError } from '../../shared/domain-error';
+import { AuditLog } from '../audit';
 import {
   CONFIGURATION_KEYS,
   ConfigurationService,
@@ -47,6 +48,7 @@ interface LockedHoldRow {
   id: string;
   walletId: string;
   paymentId: string;
+  ownerAccountId: string;
   amount: Prisma.Decimal;
   status: HoldStatus;
 }
@@ -197,6 +199,7 @@ export class WalletService {
     private readonly prisma: PrismaService,
     private readonly ledgerRepository: LedgerRepository,
     private readonly configuration: ConfigurationService,
+    private readonly auditLog: AuditLog,
   ) {}
 
   /**
@@ -328,18 +331,20 @@ export class WalletService {
         },
       });
 
-      await transaction.auditRecord.create({
-        data: {
+      await this.auditLog.record(
+        {
           actorType: AuditActorType.ACCOUNT,
           actorId: input.accountId,
           action: 'WALLET_HOLD_PLACED',
           reason: 'Funds reserved for payment',
           subjectType: 'payment',
           subjectId: input.paymentId,
+          ownerAccountId: input.accountId,
           amount: new Prisma.Decimal(input.amount.toFixed(2)),
           occurredAt: now,
         },
-      });
+        transaction,
+      );
 
       return {
         ok: true,
@@ -388,18 +393,20 @@ export class WalletService {
         reason: 'Funds released after payment failure',
         createdAt: now,
       });
-      await transaction.auditRecord.create({
-        data: {
+      await this.auditLog.record(
+        {
           actorType: AuditActorType.SYSTEM,
           actorId: null,
           action: 'WALLET_HOLD_RELEASED',
           reason: 'Funds released after payment failure',
           subjectType: 'payment',
           subjectId: hold.paymentId,
+          ownerAccountId: hold.ownerAccountId,
           amount: new Prisma.Decimal(hold.amount.toString()),
           occurredAt: now,
         },
-      });
+        transaction,
+      );
       return { released: true };
     };
 
@@ -558,18 +565,20 @@ export class WalletService {
         reason: 'Payment confirmed by biller',
         createdAt: now,
       });
-      await transaction.auditRecord.create({
-        data: {
+      await this.auditLog.record(
+        {
           actorType: AuditActorType.SYSTEM,
           actorId: null,
           action: 'WALLET_HOLD_CONFIRMED',
           reason: 'Payment confirmed by biller',
           subjectType: 'payment',
           subjectId: hold.paymentId,
+          ownerAccountId: hold.ownerAccountId,
           amount: new Prisma.Decimal(hold.amount.toString()),
           occurredAt: now,
         },
-      });
+        transaction,
+      );
 
       if (feeWalletId && options.fee.greaterThan(0)) {
         await this.ledgerRepository.append(transaction, {
@@ -580,18 +589,20 @@ export class WalletService {
           reason: 'Payment fee income',
           createdAt: now,
         });
-        await transaction.auditRecord.create({
-          data: {
+        await this.auditLog.record(
+          {
             actorType: AuditActorType.SYSTEM,
             actorId: null,
             action: 'PAYMENT_FEE_INCOME_CREDITED',
             reason: 'Payment fee income',
             subjectType: 'payment',
             subjectId: hold.paymentId,
+            ownerAccountId: hold.ownerAccountId,
             amount: new Prisma.Decimal(options.fee.toFixed(2)),
             occurredAt: now,
           },
-        });
+          transaction,
+        );
       }
 
       if (agentWalletId && options.commission?.greaterThan(0) && payment.agentId) {
@@ -604,18 +615,20 @@ export class WalletService {
           reason: 'Agent commission for completed payment',
           createdAt: now,
         });
-        await transaction.auditRecord.create({
-          data: {
+        await this.auditLog.record(
+          {
             actorType: AuditActorType.SYSTEM,
             actorId: null,
             action: 'AGENT_COMMISSION_CREDITED',
             reason: 'Agent commission for completed payment',
             subjectType: 'payment',
             subjectId: hold.paymentId,
+            ownerAccountId: payment.agentId,
             amount: new Prisma.Decimal(options.commission.toFixed(2)),
             occurredAt: now,
           },
-        });
+          transaction,
+        );
       }
 
       return { confirmed: true };
@@ -649,13 +662,15 @@ export class WalletService {
     await lockWalletRow(transaction, holdReference.walletId);
     const [hold] = await transaction.$queryRaw<LockedHoldRow[]>`
       SELECT
-        id,
-        wallet_id AS walletId,
-        payment_id AS paymentId,
-        amount,
-        status
+        hold.id,
+        hold.wallet_id AS walletId,
+        hold.payment_id AS paymentId,
+        wallet.account_id AS ownerAccountId,
+        hold.amount,
+        hold.status
       FROM hold
-      WHERE id = ${holdId}
+      INNER JOIN wallet ON wallet.id = hold.wallet_id
+      WHERE hold.id = ${holdId}
       FOR UPDATE
     `;
     if (!hold) {
@@ -740,7 +755,7 @@ export class WalletService {
     ): Promise<LedgerEntry> => {
       const wallet = await tx.wallet.findUnique({
         where: { id: walletId },
-        select: { id: true },
+        select: { id: true, accountId: true },
       });
       if (!wallet) {
         throw new DomainError(
@@ -758,18 +773,20 @@ export class WalletService {
         reason,
         createdAt,
       });
-      await tx.auditRecord.create({
-        data: {
+      await this.auditLog.record(
+        {
           actorType: actor.actorType,
           actorId: actor.actorId,
           action: 'WALLET_CREDITED',
           reason,
           subjectType: 'wallet',
           subjectId: walletId,
+          ownerAccountId: wallet.accountId,
           amount: new Prisma.Decimal(amount.toFixed(2)),
           occurredAt: createdAt,
         },
-      });
+        tx,
+      );
       return entry;
     };
 
@@ -1007,18 +1024,20 @@ export class WalletService {
         reason: `Wallet top-up via ${input.method}`,
         createdAt,
       });
-      await transaction.auditRecord.create({
-        data: {
+      await this.auditLog.record(
+        {
           actorType: AuditActorType.ACCOUNT,
           actorId: input.actorAccountId,
           action: 'WALLET_TOP_UP',
           reason: `Wallet top-up via ${input.method}`,
           subjectType: 'top_up',
           subjectId: topUp.id,
+          ownerAccountId: targetAccountId,
           amount: new Prisma.Decimal(input.amount.toFixed(2)),
           occurredAt: createdAt,
         },
-      });
+        transaction,
+      );
 
       return {
         topUpId: topUp.id,

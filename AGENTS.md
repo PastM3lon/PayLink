@@ -2,7 +2,7 @@
 
 ## Project status and stack
 
-The application source is a TypeScript/NestJS backend using Prisma ORM, MySQL, and `decimal.js`. The implemented source currently includes account registration and identity handling, configuration access, ledger-derived wallet balances, holds, and top-ups. Payment processing, biller integrations, reconciliation, notifications, and the fraud/audit service stubs are not complete; do not describe them as implemented.
+The application source is a TypeScript/NestJS backend using Prisma ORM, MySQL, and `decimal.js`. Implemented source includes account registration and identity handling, configuration access and admin updates, ledger-derived wallet balances, holds and top-ups, fraud rules, and immutable audit writing/reading. Payment processing, biller integrations, fees and commissions, reconciliation, and notifications are not complete; do not describe them as implemented.
 
 The container setup is not aligned with the application source: `docker/Dockerfile` still targets Python and refers to a missing `main.py`, while the repository also contains non-empty Docker Compose files. Resolve this deployment inconsistency before relying on the Dockerfile. `docs/requirements.md` contains the product requirements; `testing/ci.yml` is not present.
 

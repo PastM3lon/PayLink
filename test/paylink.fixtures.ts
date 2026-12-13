@@ -317,8 +317,14 @@ async function deleteTestFixtureRows(
   if (scope.accountIds.size > 0) {
     await prisma.auditRecord.deleteMany({
       where: {
-        subjectType: 'account',
-        subjectId: { in: [...scope.accountIds] },
+        OR: [
+          { ownerAccountId: { in: [...scope.accountIds] } },
+          { actorId: { in: [...scope.accountIds] } },
+          {
+            subjectType: 'account',
+            subjectId: { in: [...scope.accountIds] },
+          },
+        ],
       },
     });
     await prisma.account.deleteMany({

@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import Decimal from 'decimal.js';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AuditLog } from '../audit/audit-log';
 import { ConfigurationService } from '../configuration/configuration.service';
 import { LedgerRepository } from './ledger.repository';
 import { WalletService } from './wallet.service';
@@ -14,6 +15,7 @@ describe('Wallet hold input validation', () => {
         LedgerRepository,
         { provide: PrismaService, useValue: { $transaction: transaction } },
         { provide: ConfigurationService, useValue: { get: jest.fn() } },
+        { provide: AuditLog, useValue: { record: jest.fn() } },
       ],
     }).compile();
     const service = moduleRef.get(WalletService);
@@ -39,6 +41,7 @@ describe('Wallet hold input validation', () => {
         LedgerRepository,
         { provide: PrismaService, useValue: { $transaction: transaction } },
         { provide: ConfigurationService, useValue: { get: jest.fn() } },
+        { provide: AuditLog, useValue: { record: jest.fn() } },
       ],
     }).compile();
     const service = moduleRef.get(WalletService);
