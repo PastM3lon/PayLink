@@ -100,9 +100,17 @@ export class AccountService {
       return account;
     }
 
-    const thresholdDays = await this.configuration.getDuration(
-      CONFIGURATION_KEYS.account.verifiedUpgradeDays,
-    );
+    let thresholdDays: number;
+    try {
+      thresholdDays = await this.configuration.getDuration(
+        CONFIGURATION_KEYS.account.verifiedUpgradeDays,
+      );
+    } catch (error: unknown) {
+      if (error instanceof DomainError && error.code === 'CONFIGURATION_NOT_FOUND') {
+        return account;
+      }
+      throw error;
+    }
     if (!isAtLeastDaysOld(account.createdAt, thresholdDays, now)) {
       return account;
     }

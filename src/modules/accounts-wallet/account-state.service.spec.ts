@@ -1,6 +1,8 @@
+import { HttpStatus } from '@nestjs/common';
 import { AccountRole, AuditActorType, VerificationLevel } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { PrismaService } from '../../prisma/prisma.service';
+import { DomainError } from '../../shared/domain-error';
 import { ConfigurationService } from '../configuration/configuration.service';
 import { CONFIGURATION_KEYS } from '../configuration';
 import { AccountBlockReason } from './account-block-reason';
@@ -117,6 +119,24 @@ describe('AccountService account state', () => {
     const account = makeAccount({ createdAt });
 
     await expect(service.upgradeIfEligible(account, now)).resolves.toBe(account);
+
+    expect(transaction.account.updateMany).not.toHaveBeenCalled();
+    expect(transaction.auditRecord.create).not.toHaveBeenCalled();
+  });
+
+  it('leaves Basic accounts unchanged when the upgrade threshold is not configured', async () => {
+    const account = makeAccount();
+    configuration.getDuration = jest.fn().mockRejectedValue(
+      new DomainError(
+        'CONFIGURATION_NOT_FOUND',
+        'Configuration key is not set',
+        HttpStatus.NOT_FOUND,
+      ),
+    );
+
+    await expect(
+      service.upgradeIfEligible(account, new Date('2026-01-16T22:00:00.000Z')),
+    ).resolves.toBe(account);
 
     expect(transaction.account.updateMany).not.toHaveBeenCalled();
     expect(transaction.auditRecord.create).not.toHaveBeenCalled();
