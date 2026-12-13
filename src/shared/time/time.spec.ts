@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon';
-import { cairoDayBounds, isOlderThan } from './index';
+import { cairoDayBounds, isAtLeastDaysOld, isOlderThan } from './index';
 
 describe('shared Cairo time helpers', () => {
   it('returns the exact UTC bounds for a normal Cairo day', () => {
@@ -44,5 +44,20 @@ describe('shared Cairo time helpers', () => {
 
     expect(isOlderThan(threshold, 1, now)).toBe(false);
     expect(isOlderThan(new Date(threshold.getTime() - 1), 1, now)).toBe(true);
+  });
+
+  it('treats the exact configured day boundary as eligible', () => {
+    const now = new Date('2026-01-16T22:00:00.000Z');
+    const threshold = DateTime.fromJSDate(now, {
+      zone: 'Africa/Cairo',
+    })
+      .minus({ days: 7 })
+      .toUTC()
+      .toJSDate();
+
+    expect(isAtLeastDaysOld(threshold, 7, now)).toBe(true);
+    expect(isAtLeastDaysOld(new Date(threshold.getTime() + 1), 7, now)).toBe(
+      false,
+    );
   });
 });

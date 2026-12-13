@@ -1,18 +1,27 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   AccountRole,
+  AuditActorType,
   Prisma,
   VerificationLevel,
 } from '@prisma/client';
+import type { Account } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DomainError } from '../../shared/domain-error';
+import { isAtLeastDaysOld } from '../../shared/time';
+import { ConfigurationService } from '../configuration/configuration.service';
+import { CONFIGURATION_KEYS } from '../configuration/configuration.keys';
+import type { AccountBlockReason } from './account-block-reason';
 import type { RegisterAccountInput, RegisteredAccount } from './account.types';
 import { normalizeEmail } from './email';
 
 @Injectable()
 export class AccountService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly configuration: ConfigurationService,
+  ) {}
 
   async register(input: RegisterAccountInput): Promise<RegisteredAccount> {
     const name = typeof input?.name === 'string' ? input.name.trim() : '';
@@ -80,6 +89,155 @@ export class AccountService {
       }
       throw error;
     }
+  }
+
+  async upgradeIfEligible(
+    account: Account,
+    now: Date,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Account> {
+    if (account.verificationLevel !== VerificationLevel.BASIC) {
+      return account;
+    }
+
+    const thresholdDays = await this.configuration.getDuration(
+      CONFIGURATION_KEYS.account.verifiedUpgradeDays,
+    );
+    if (!isAtLeastDaysOld(account.createdAt, thresholdDays, now)) {
+      return account;
+    }
+
+    const upgrade = async (
+      transaction: Prisma.TransactionClient,
+    ): Promise<Account> => {
+      const result = await transaction.account.updateMany({
+        where: {
+          id: account.id,
+          verificationLevel: VerificationLevel.BASIC,
+        },
+        data: { verificationLevel: VerificationLevel.VERIFIED },
+      });
+
+      if (result.count > 0) {
+        await transaction.auditRecord.create({
+          data: {
+            actorType: AuditActorType.SYSTEM,
+            actorId: null,
+            action: 'ACCOUNT_VERIFICATION_UPGRADED',
+            reason: `Account age reached the configured ${thresholdDays}-day threshold`,
+            subjectType: 'account',
+            subjectId: account.id,
+            oldValue: VerificationLevel.BASIC,
+            newValue: VerificationLevel.VERIFIED,
+            occurredAt: now,
+          },
+        });
+      }
+
+      return transaction.account.findUniqueOrThrow({
+        where: { id: account.id },
+      });
+    };
+
+    return tx ? upgrade(tx) : this.prisma.$transaction(upgrade);
+  }
+
+  async block(
+    accountId: string,
+    reason: AccountBlockReason,
+    by: string,
+  ): Promise<{ id: string; blocked: boolean }> {
+    return this.prisma.$transaction(async (tx) => {
+      const account = await tx.account.findUnique({
+        where: { id: accountId },
+        select: { role: true },
+      });
+      if (!account) {
+        throw new DomainError(
+          'ACCOUNT_NOT_FOUND',
+          'The account to block was not found',
+          HttpStatus.NOT_FOUND,
+          { accountId },
+        );
+      }
+      if (
+        account.role !== AccountRole.CUSTOMER &&
+        account.role !== AccountRole.AGENT
+      ) {
+        throw new DomainError(
+          'ACCOUNT_NOT_BLOCKABLE',
+          'Only customer and agent accounts can be manually blocked',
+          HttpStatus.CONFLICT,
+          { accountId },
+        );
+      }
+
+      const now = new Date();
+      const updated = await tx.account.update({
+        where: { id: accountId },
+        data: { blocked: true, blockReason: reason },
+      });
+      await tx.auditRecord.create({
+        data: {
+          actorType: AuditActorType.ACCOUNT,
+          actorId: by,
+          action: 'ACCOUNT_BLOCKED',
+          reason,
+          subjectType: 'account',
+          subjectId: accountId,
+          oldValue: 'blocked=false',
+          newValue: `blocked=true; reason=${reason}`,
+          occurredAt: now,
+        },
+      });
+
+      return { id: updated.id, blocked: updated.blocked };
+    });
+  }
+
+  async unblock(
+    accountId: string,
+    by: string,
+  ): Promise<{ id: string; blocked: boolean }> {
+    return this.prisma.$transaction(async (tx) => {
+      const account = await tx.account.findUnique({
+        where: { id: accountId },
+        select: { id: true },
+      });
+      if (!account) {
+        throw new DomainError(
+          'ACCOUNT_NOT_FOUND',
+          'The account to unblock was not found',
+          HttpStatus.NOT_FOUND,
+          { accountId },
+        );
+      }
+
+      const now = new Date();
+      const updated = await tx.account.update({
+        where: { id: accountId },
+        data: {
+          blocked: false,
+          blockedUntil: null,
+          blockReason: null,
+        },
+      });
+      await tx.auditRecord.create({
+        data: {
+          actorType: AuditActorType.ACCOUNT,
+          actorId: by,
+          action: 'ACCOUNT_UNBLOCKED',
+          reason: 'Manual account unblock',
+          subjectType: 'account',
+          subjectId: accountId,
+          oldValue: 'blocked=true or temporarily blocked',
+          newValue: 'blocked=false; blocked_until=null; block_reason=null',
+          occurredAt: now,
+        },
+      });
+
+      return { id: updated.id, blocked: updated.blocked };
+    });
   }
 }
 

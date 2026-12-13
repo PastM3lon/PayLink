@@ -15,6 +15,7 @@ import { DomainExceptionFilter } from '../../shared/domain-exception.filter';
 import { Roles } from '../../shared/auth/roles.decorator';
 import { AccountController } from './account.controller';
 import { AccountService } from './account.service';
+import { ACCOUNT_UPGRADE_SERVICE } from '../../shared/auth/account-upgrade';
 
 @Controller('_auth-test')
 class AuthProbeController {
@@ -27,8 +28,13 @@ class AuthProbeController {
 
 describe('POST /accounts HTTP contract', () => {
   let app: INestApplication;
-  const accountService = { register: jest.fn() };
+  const accountService = {
+    register: jest.fn(),
+    block: jest.fn(),
+    unblock: jest.fn(),
+  };
   const accountFindUnique = jest.fn();
+  const upgradeIfEligible = jest.fn(async (account) => account);
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -38,6 +44,10 @@ describe('POST /accounts HTTP contract', () => {
         {
           provide: PrismaService,
           useValue: { account: { findUnique: accountFindUnique } },
+        },
+        {
+          provide: ACCOUNT_UPGRADE_SERVICE,
+          useValue: { upgradeIfEligible },
         },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
         { provide: APP_GUARD, useClass: AccountContext },
@@ -93,6 +103,88 @@ describe('POST /accounts HTTP contract', () => {
         message: 'An account with this email already exists',
         details: { field: 'email' },
       });
+  });
+
+  it('rejects customers and invalid or missing block reasons with shared errors', async () => {
+    const customer = {
+      id: '00000000-0000-4000-8000-000000000003',
+      role: AccountRole.CUSTOMER,
+    };
+    accountFindUnique.mockResolvedValueOnce(customer);
+    await request(app.getHttpServer())
+      .post('/accounts/target-id/block')
+      .set('X-Account-Id', customer.id)
+      .send({ reason: 'SUSPECTED_FRAUD' })
+      .expect(403)
+      .expect({
+        code: 'FORBIDDEN',
+        message: 'The account role is not permitted to access this resource',
+        details: null,
+      });
+
+    const support = {
+      id: '00000000-0000-4000-8000-000000000004',
+      role: AccountRole.SUPPORT,
+    };
+    accountFindUnique.mockResolvedValueOnce(support);
+    await request(app.getHttpServer())
+      .post('/accounts/target-id/block')
+      .set('X-Account-Id', support.id)
+      .send({ reason: 'NOT_ALLOWED' })
+      .expect(400)
+      .expect({
+        code: 'INVALID_BLOCK_REASON',
+        message: 'A supported account block reason is required',
+        details: { field: 'reason' },
+      });
+
+    accountFindUnique.mockResolvedValueOnce(support);
+    await request(app.getHttpServer())
+      .post('/accounts/target-id/block')
+      .set('X-Account-Id', support.id)
+      .send({})
+      .expect(400)
+      .expect({
+        code: 'INVALID_BLOCK_REASON',
+        message: 'A supported account block reason is required',
+        details: { field: 'reason' },
+      });
+    expect(accountService.block).not.toHaveBeenCalled();
+  });
+
+  it('allows support and admin to block and unblock accounts', async () => {
+    const support = {
+      id: '00000000-0000-4000-8000-000000000005',
+      role: AccountRole.SUPPORT,
+    };
+    const targetId = '00000000-0000-4000-8000-000000000006';
+    accountService.block.mockResolvedValue({ id: targetId, blocked: true });
+    accountFindUnique.mockResolvedValueOnce(support);
+
+    await request(app.getHttpServer())
+      .post(`/accounts/${targetId}/block`)
+      .set('X-Account-Id', support.id)
+      .send({ reason: 'SUSPECTED_FRAUD' })
+      .expect(200)
+      .expect({ id: targetId, blocked: true });
+    expect(accountService.block).toHaveBeenCalledWith(
+      targetId,
+      'SUSPECTED_FRAUD',
+      support.id,
+    );
+
+    const admin = {
+      id: '00000000-0000-4000-8000-000000000007',
+      role: AccountRole.ADMIN,
+    };
+    accountService.unblock.mockResolvedValue({ id: targetId, blocked: false });
+    accountFindUnique.mockResolvedValueOnce(admin);
+    await request(app.getHttpServer())
+      .post(`/accounts/${targetId}/unblock`)
+      .set('X-Account-Id', admin.id)
+      .expect(200)
+      .expect({ id: targetId, blocked: false });
+    expect(accountService.unblock).toHaveBeenCalledWith(targetId, admin.id);
   });
 
   it('returns structured 401 and 403 errors for protected routes', async () => {

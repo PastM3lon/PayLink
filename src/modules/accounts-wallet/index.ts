@@ -1,6 +1,7 @@
 export { AccountsWalletModule } from './accounts-wallet.module';
 export { AccountContext } from './account-context.guard';
 export { AccountService } from './account.service';
+export { AccountBlockReason, isAccountBlockReason } from './account-block-reason';
 export { LedgerRepository } from './ledger.repository';
 export { normalizeEmail } from './email';
 export { WalletService } from './wallet.service';
@@ -30,7 +31,9 @@ export type {
   WalletTransactionsPage,
 } from './wallet.types';
 export {
+  AccountBlockStateResponseDto,
   AccountCreatedResponseDto,
+  BlockAccountDto,
   RegisterAccountDto,
 } from './account.dto';
 export { TopUpRequestDto, TopUpResponseDto } from './top-up.dto';

@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  Inject,
   HttpStatus,
   Injectable,
 } from '@nestjs/common';
@@ -8,6 +9,10 @@ import { Reflector } from '@nestjs/core';
 import { AccountRole } from '@prisma/client';
 import { DomainError } from '../domain-error';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  ACCOUNT_UPGRADE_SERVICE,
+  AccountUpgradeService,
+} from './account-upgrade';
 import type { AuthenticatedRequest } from './authenticated-request';
 import { PUBLIC_KEY } from './public.decorator';
 import { ROLES_KEY } from './roles.decorator';
@@ -17,6 +22,8 @@ export class AccountContext implements CanActivate {
   constructor(
     private readonly prisma: PrismaService,
     private readonly reflector: Reflector,
+    @Inject(ACCOUNT_UPGRADE_SERVICE)
+    private readonly accountUpgradeService: AccountUpgradeService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -50,7 +57,6 @@ export class AccountContext implements CanActivate {
       );
     }
 
-    request.account = account;
     const roles = this.reflector.getAllAndOverride<AccountRole[]>(
       ROLES_KEY,
       targets,
@@ -63,6 +69,10 @@ export class AccountContext implements CanActivate {
       );
     }
 
+    request.account = await this.accountUpgradeService.upgradeIfEligible(
+      account,
+      new Date(),
+    );
     return true;
   }
 }

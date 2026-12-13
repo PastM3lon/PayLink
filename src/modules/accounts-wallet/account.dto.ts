@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { AccountBlockReason } from './account-block-reason';
 
 export class RegisterAccountDto {
   @ApiProperty({
@@ -24,4 +25,21 @@ export class AccountCreatedResponseDto {
     format: 'uuid',
   })
   id!: string;
+}
+
+export class BlockAccountDto {
+  @ApiProperty({
+    description: 'Reason for manually blocking the account',
+    enum: AccountBlockReason,
+    example: AccountBlockReason.SUSPECTED_FRAUD,
+  })
+  reason!: string;
+}
+
+export class AccountBlockStateResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  blocked!: boolean;
 }
