@@ -4,6 +4,8 @@ export { AccountService } from './account.service';
 export { LedgerRepository } from './ledger.repository';
 export { normalizeEmail } from './email';
 export { WalletService } from './wallet.service';
+export { lockPayerWallet } from './transaction';
+export type { TransactionRunner, Tx } from './transaction';
 export type {
   RegisterAccountInput,
   RegisteredAccount,
