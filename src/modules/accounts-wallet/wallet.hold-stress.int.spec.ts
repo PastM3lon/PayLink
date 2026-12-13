@@ -48,7 +48,7 @@ interface HoldStressReport {
 const REPORT_PATH = resolve(
   process.cwd(),
   'docs',
-  'reports',
+  'evidence',
   'wallet-hold-stress-report.json',
 );
 
