@@ -4,6 +4,7 @@ export interface FraudContext {
   payerAccountId: string;
   billAmount: Decimal;
   now: Date;
+  excludePaymentId?: string;
 }
 
 export interface FraudResult {
