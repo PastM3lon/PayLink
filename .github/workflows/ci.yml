@@ -48,3 +48,9 @@ jobs:
 
       - name: Test
         run: npm test -- --runInBand
+
+      - name: Coverage (domain logic)
+        run: npm run test:coverage:domain
+
+      - name: Build Docker image
+        run: docker build -t paylink:${{ github.sha }} .
