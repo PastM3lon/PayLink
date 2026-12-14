@@ -6,8 +6,9 @@ import type {
 } from './notification.types';
 
 /**
- * Skeleton only: the failing test comes first (TDD, step "red").
- * The real behaviour is written in the next commit.
+ * Sends the customer a message about a payment result and retries when the
+ * provider is down. It never throws because of a delivery problem: a failing
+ * SMS must not affect the payment (hard case #5).
  */
 export class NotificationService {
   constructor(
@@ -18,11 +19,52 @@ export class NotificationService {
   ) {}
 
   async handle(event: PaymentEvent): Promise<void> {
-    void event;
-    void this.provider;
-    void this.store;
-    void this.settings;
-    void this.sleep;
-    throw new Error('not implemented');
+    const { paymentId, accountId } = event.payload;
+    const body = this.buildBody(event);
+
+    const notificationId = await this.store.create({
+      paymentId,
+      recipientId: accountId,
+      channel: 'SMS',
+      body,
+    });
+
+    const delays = this.settings.retryDelaysMs;
+    const maxAttempts = delays.length + 1; // first try + one per retry delay
+
+    for (let attemptNumber = 1; attemptNumber <= maxAttempts; attemptNumber++) {
+      try {
+        await this.provider.send(accountId, body);
+        await this.store.recordAttempt(notificationId, {
+          attemptNumber,
+          success: true,
+        });
+        await this.store.setStatus(notificationId, 'DELIVERED');
+        return;
+      } catch (error) {
+        await this.store.recordAttempt(notificationId, {
+          attemptNumber,
+          success: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        if (attemptNumber < maxAttempts) {
+          await this.sleep(delays[attemptNumber - 1]);
+        }
+      }
+    }
+
+    await this.store.setStatus(notificationId, 'UNDELIVERED');
+  }
+
+  private buildBody(event: PaymentEvent): string {
+    const amount = `${event.payload.amount.toFixed(2)} ${event.payload.currency}`;
+    switch (event.type) {
+      case 'PaymentCompleted':
+        return `Your payment of ${amount} was completed.`;
+      case 'PaymentFailed':
+        return `Your payment of ${amount} failed. Your money was returned.`;
+      case 'PaymentRejected':
+        return `Your payment of ${amount} was rejected.`;
+    }
   }
 }
