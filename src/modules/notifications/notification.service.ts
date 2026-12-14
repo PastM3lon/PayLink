@@ -29,18 +29,35 @@ export class NotificationService {
       body,
     });
 
+    const delivered = await this.deliverWithRetry(
+      notificationId,
+      accountId,
+      body,
+    );
+
+    await this.store.setStatus(
+      notificationId,
+      delivered ? 'DELIVERED' : 'UNDELIVERED',
+    );
+  }
+
+  /** Returns true as soon as one attempt succeeds, false when all fail. */
+  private async deliverWithRetry(
+    notificationId: string,
+    recipientId: string,
+    body: string,
+  ): Promise<boolean> {
     const delays = this.settings.retryDelaysMs;
     const maxAttempts = delays.length + 1; // first try + one per retry delay
 
     for (let attemptNumber = 1; attemptNumber <= maxAttempts; attemptNumber++) {
       try {
-        await this.provider.send(accountId, body);
+        await this.provider.send(recipientId, body);
         await this.store.recordAttempt(notificationId, {
           attemptNumber,
           success: true,
         });
-        await this.store.setStatus(notificationId, 'DELIVERED');
-        return;
+        return true;
       } catch (error) {
         await this.store.recordAttempt(notificationId, {
           attemptNumber,
@@ -52,8 +69,7 @@ export class NotificationService {
         }
       }
     }
-
-    await this.store.setStatus(notificationId, 'UNDELIVERED');
+    return false;
   }
 
   private buildBody(event: PaymentEvent): string {
