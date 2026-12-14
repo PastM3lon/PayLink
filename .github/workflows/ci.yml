@@ -60,3 +60,29 @@ jobs:
 
       - name: Build Docker image
         run: docker build -t paylink:${{ github.sha }} .
+
+  # Runs only on a push to main, and only after every check above is green.
+  # It runs on a self-hosted runner.
+  deploy:
+    needs: build-lint-test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: self-hosted
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Remember the running version (for rollback)
+        continue-on-error: true   # the very first deploy has no previous image
+        run: docker tag paylink-app:latest paylink-app:previous
+
+      - name: Deploy the full stack
+        run: docker compose up -d --build
+
+      - name: Health check
+        run: node scripts/healthcheck.js
+
+      - name: Roll back to the previous version
+        if: failure()
+        run: |
+          docker tag paylink-app:previous paylink-app:latest
+          docker compose up -d --no-build app
