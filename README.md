@@ -17,6 +17,10 @@ Stop: `docker compose down` (add `-v` to also delete the database volume).
 
 No `.env` file is needed. To change the defaults, copy `.env.example` to `.env`.
 
+Fee rules and promotions are stored in [`config/fees.json`](./config/fees.json).
+Edit that file and restart the app (or the Compose service) for changes to load.
+For another file location, set `PAYLINK_FEE_CONFIG_PATH`.
+
 ## Run checks locally
 
 Prerequisite: Node.js 24.

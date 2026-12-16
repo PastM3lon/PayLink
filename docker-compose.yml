@@ -22,6 +22,9 @@ services:
     environment:
       PORT: 3000
       DATABASE_URL: mysql://${MYSQL_USER:-paylink}:${MYSQL_PASSWORD:-paylinkpass}@db:3306/${MYSQL_DATABASE:-paylink}
+      PAYLINK_FEE_CONFIG_PATH: /app/config/fees.json
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       db:
         condition: service_healthy
