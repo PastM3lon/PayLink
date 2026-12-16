@@ -49,6 +49,8 @@
       "src/modules/fraud/rules/**/*.ts",
       "src/modules/fees/**/*.ts",
       "src/modules/payment-processing/**/*state-machine*.ts",
+      "src/modules/notifications/**/*.ts",
+      "src/shared/payment-event-publisher.ts",
       "!**/*.spec.ts"
     ],
     "coverageDirectory": "<rootDir>/docs/evidence/domain-coverage-baseline",
