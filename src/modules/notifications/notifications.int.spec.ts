@@ -11,15 +11,30 @@ import {
   createTestPayment,
   resetTestDatabase,
 } from '../../../test/paylink.fixtures';
+import { ConfigurationService } from '../configuration';
 import { MockSmsProvider } from './mock-sms.provider';
 import { NOTIFICATION_SLEEP, SMS_PROVIDER } from './notification.tokens';
+
+interface SavedSetting {
+  value: string;
+  updatedBy: string;
+  updatedAt: Date;
+}
+
+/** The retry rules this test needs, so it does not depend on the seed data. */
+const RETRY_SETTINGS: [string, string][] = [
+  ['notification.retry_delays_minutes', '[1,5,15]'],
+  ['notification.retry_count', '3'],
+];
 
 describe('Notifications on MySQL (hard case #5: SMS provider is down)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  let configuration: ConfigurationService;
   let publisher: PaymentEventPublisher;
   let sms: MockSmsProvider;
   let fixtures = createFixtureScope();
+  let savedSettings = new Map<string, SavedSetting | null>();
 
   jest.setTimeout(30_000);
 
@@ -37,11 +52,13 @@ describe('Notifications on MySQL (hard case #5: SMS provider is down)', () => {
     app = moduleRef.createNestApplication();
     await app.init();
     prisma = app.get(PrismaService);
+    configuration = app.get(ConfigurationService);
     publisher = app.get(PaymentEventPublisher);
   });
 
   beforeEach(() => {
     fixtures = createFixtureScope();
+    savedSettings = new Map<string, SavedSetting | null>();
     sms.sent.length = 0;
   });
 
@@ -53,12 +70,49 @@ describe('Notifications on MySQL (hard case #5: SMS provider is down)', () => {
     await prisma.notification.deleteMany({
       where: { paymentId: { in: paymentIds } },
     });
+    for (const [key, value] of savedSettings) {
+      if (value) {
+        await prisma.configurationSetting.update({
+          where: { key },
+          data: value,
+        });
+      }
+      configuration.invalidate(key);
+    }
     await resetTestDatabase(prisma, fixtures);
   });
 
   afterAll(async () => {
     await app.close();
   });
+
+  /** Creates the setting when it is missing (CI has no seed), else updates it. */
+  async function setConfiguration(
+    key: string,
+    value: string,
+    updatedBy: string,
+  ): Promise<void> {
+    const existing = await prisma.configurationSetting.findUnique({
+      where: { key },
+      select: { value: true, updatedBy: true, updatedAt: true },
+    });
+    if (!savedSettings.has(key)) {
+      savedSettings.set(key, existing);
+    }
+
+    if (existing) {
+      await prisma.configurationSetting.update({
+        where: { key },
+        data: { value, updatedBy, updatedAt: new Date() },
+      });
+    } else {
+      const created = await prisma.configurationSetting.create({
+        data: { key, value, updatedBy, updatedAt: new Date() },
+      });
+      fixtures.configurationSettingIds.add(created.id);
+    }
+    configuration.invalidate(key);
+  }
 
   async function waitUntilSettled(paymentId: string) {
     for (let i = 0; i < 100; i++) {
@@ -76,6 +130,9 @@ describe('Notifications on MySQL (hard case #5: SMS provider is down)', () => {
 
   async function completedPayment() {
     const { accountId } = await createTestAccount(prisma, fixtures);
+    for (const [key, value] of RETRY_SETTINGS) {
+      await setConfiguration(key, value, accountId);
+    }
     const paymentId = await createTestPayment(
       prisma,
       fixtures,
