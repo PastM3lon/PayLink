@@ -1,4 +1,5 @@
 import type { PaymentEvent } from '../../shared/payment-events';
+import { renderPaymentNotification } from './notification-templates';
 import type {
   ChannelProvider,
   NotificationSettings,
@@ -20,12 +21,13 @@ export class NotificationService {
 
   async handle(event: PaymentEvent): Promise<void> {
     const { paymentId, accountId } = event.payload;
-    const body = this.buildBody(event);
+    const { templateId, body } = renderPaymentNotification(event);
 
     const notificationId = await this.store.create({
       paymentId,
       recipientId: accountId,
       channel: 'SMS',
+      templateId,
       body,
     });
 
@@ -70,17 +72,5 @@ export class NotificationService {
       }
     }
     return false;
-  }
-
-  private buildBody(event: PaymentEvent): string {
-    const amount = `${event.payload.amount.toFixed(2)} ${event.payload.currency}`;
-    switch (event.type) {
-      case 'PaymentCompleted':
-        return `Your payment of ${amount} was completed.`;
-      case 'PaymentFailed':
-        return `Your payment of ${amount} failed. Your money was returned.`;
-      case 'PaymentRejected':
-        return `Your payment of ${amount} was rejected.`;
-    }
   }
 }

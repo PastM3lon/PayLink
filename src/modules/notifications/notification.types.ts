@@ -11,6 +11,7 @@ export interface NewNotification {
   paymentId: string;
   recipientId: string;
   channel: NotificationChannelName;
+  templateId: string;
   body: string;
 }
 

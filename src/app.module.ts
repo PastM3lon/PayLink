@@ -6,9 +6,11 @@ import { AccountsWalletModule } from './modules/accounts-wallet';
 import { FraudModule } from './modules/fraud';
 import { DomainExceptionFilter } from './shared/domain-exception.filter';
 import { AccountContext } from './shared/auth/account-context.guard';
+import { NotificationsModule } from './modules/notifications';
+import { PaymentEventsModule } from './shared/payment-events.module';
 
 @Module({
-  imports: [PrismaModule, AccountsWalletModule, FraudModule],
+  imports: [PrismaModule, AccountsWalletModule, FraudModule, PaymentEventsModule, NotificationsModule],
   controllers: [HealthController],
   providers: [
     { provide: APP_FILTER, useClass: DomainExceptionFilter },
