@@ -168,7 +168,26 @@ describe('ConfigurationService administration', () => {
     ).rejects.toBeInstanceOf(DomainError);
     expect(promotionFindFirst).toHaveBeenCalledWith({
       where: {
-        billerId: '00000000-0000-4000-8000-000000000010',
+        startDate: { lte: new Date('2026-12-20T00:00:00.000Z') },
+        endDate: { gte: new Date('2026-12-10T00:00:00.000Z') },
+      },
+      select: { id: true },
+    });
+  });
+
+  it('rejects overlapping promotions even when they target different billers', async () => {
+    promotionFindFirst.mockResolvedValue({ id: 'existing-promotion' });
+
+    await expect(
+      service.validatePromotion({
+        billerId: '00000000-0000-4000-8000-000000000011',
+        startDate: new Date('2026-12-10T00:00:00.000Z'),
+        endDate: new Date('2026-12-20T00:00:00.000Z'),
+      }),
+    ).rejects.toMatchObject({ code: 'PROMOTION_DATE_OVERLAP' });
+
+    expect(promotionFindFirst).toHaveBeenCalledWith({
+      where: {
         startDate: { lte: new Date('2026-12-20T00:00:00.000Z') },
         endDate: { gte: new Date('2026-12-10T00:00:00.000Z') },
       },

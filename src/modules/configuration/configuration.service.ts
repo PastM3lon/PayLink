@@ -346,7 +346,6 @@ export class ConfigurationService {
     }
 
     const where = {
-      billerId: range.billerId,
       startDate: { lte: endDate },
       endDate: { gte: startDate },
       ...(range.excludePromotionId
@@ -359,7 +358,7 @@ export class ConfigurationService {
     if (overlapping) {
       throw new DomainError(
         'PROMOTION_DATE_OVERLAP',
-        'Promotion dates cannot overlap another promotion for the same biller',
+        'Promotion dates cannot overlap another promotion',
         HttpStatus.CONFLICT,
         { billerId: range.billerId },
       );

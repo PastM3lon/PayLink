@@ -51,6 +51,13 @@ for (const rule of rules) {
 return { passed: true, blockAccount: false };
 ```
 
+## Chain of Responsibility
+
+The fraud chain lives in `src/modules/fraud/fraud-chain.ts`; rule order is
+registered in `src/modules/fraud/fraud.module.ts` as blocked account, amount
+range, daily limit, then velocity. It passes the same transaction to each rule
+and stops at the first rejection.
+
 ## Member B handoff
 
 - **B-4:** Create the payment in `Initiated` before evaluating fraud; pass its
@@ -67,7 +74,7 @@ return { passed: true, blockAccount: false };
   key conflict and reread the existing record in a fresh transaction.
 - **B-8:** Import `FraudChain` from the fraud module barrel. `FraudModule` is
   registered in `AppModule`; keep the published rule order unchanged.
-- **B-9:** The integration tests exercise payer-wallet lock → fraud evaluation
-  → `placeHold` in one transaction. Pair these tests with the actual payment
-  orchestration once Member B's flow is available; no payment orchestration
-  currently exists in this repository.
+- **B-9:** `PaymentFraudHoldService` locks the payer wallet, evaluates the
+  chain, and either records rejection or places the hold and advances the
+  payment in one transaction. Payment creation and the subsequent biller
+  orchestration remain outside this service.
