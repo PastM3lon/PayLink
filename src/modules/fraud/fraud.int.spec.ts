@@ -18,9 +18,11 @@ import {
   createTestPayment,
   resetTestDatabase,
 } from '../../../test/paylink.fixtures';
-import { lockPayerWallet, WalletService } from '../accounts-wallet';
 import { FraudChain } from './index';
-import { findPaymentReplay } from '../payment-processing';
+import {
+  findPaymentReplay,
+  PaymentFraudHoldService,
+} from '../payment-processing';
 import type { TestAccountFixture } from '../../../test/paylink.fixtures';
 
 const TEST_NOW = new Date('2026-01-15T12:00:00.000Z');
@@ -44,8 +46,8 @@ describe('Fraud chain payment integration (MySQL)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let configuration: ConfigurationService;
-  let walletService: WalletService;
   let fraudChain: FraudChain;
+  let paymentFraudHoldService: PaymentFraudHoldService;
   let fixtures = createFixtureScope();
   let savedSettings = new Map<string, SavedSetting | null>();
 
@@ -59,8 +61,8 @@ describe('Fraud chain payment integration (MySQL)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     configuration = app.get(ConfigurationService);
-    walletService = app.get(WalletService);
     fraudChain = app.get(FraudChain);
+    paymentFraudHoldService = app.get(PaymentFraudHoldService);
   });
 
   beforeEach(() => {
@@ -231,58 +233,19 @@ describe('Fraud chain payment integration (MySQL)', () => {
 
     const outcomes = await Promise.all(
       paymentIds.map((paymentId) =>
-        prisma.$transaction(async (tx) => {
-          await lockPayerWallet(payer.accountId, tx);
-          const fraud = await fraudChain.evaluate(
-            {
-              payerAccountId: payer.accountId,
-              billAmount: new Decimal('300.00'),
-              now: TEST_NOW,
-              excludePaymentId: paymentId,
-            },
-            tx,
-          );
-          if (!fraud.passed) {
-            await tx.payment.update({
-              where: { id: paymentId },
-              data: {
-                state: PaymentState.REJECTED,
-                rejectionReason: fraud.reason,
-              },
-            });
-            return fraud;
-          }
-
-          const hold = await walletService.placeHold(
-            {
-              accountId: payer.accountId,
-              paymentId,
-              idempotencyKey: `fraud-concurrency-${paymentId}`,
-              amount: new Decimal('302.50'),
-            },
-            tx,
-          );
-          if (!hold.ok) {
-            await tx.payment.update({
-              where: { id: paymentId },
-              data: {
-                state: PaymentState.REJECTED,
-                rejectionReason: 'insufficient funds',
-              },
-            });
-            return { passed: false, reason: 'insufficient funds', blockAccount: false };
-          }
-          await tx.payment.update({
-            where: { id: paymentId },
-            data: { state: PaymentState.FUNDS_HELD },
-          });
-          return fraud;
+        paymentFraudHoldService.evaluateAndPlaceHold({
+          paymentId,
+          payerAccountId: payer.accountId,
+          idempotencyKey: `fraud-concurrency-${paymentId}`,
+          now: TEST_NOW,
         }),
       ),
     );
 
-    expect(outcomes.filter((outcome) => outcome.passed)).toHaveLength(1);
-    expect(outcomes.filter((outcome) => !outcome.passed)).toHaveLength(1);
+    expect(outcomes.map((outcome) => outcome.status).sort()).toEqual([
+      'fraud-rejected',
+      'held',
+    ]);
     await expect(
       prisma.payment.count({
         where: {
@@ -315,40 +278,15 @@ describe('Fraud chain payment integration (MySQL)', () => {
       PaymentState.INITIATED,
     );
 
-    const result = await prisma.$transaction(async (tx) => {
-      await lockPayerWallet(agent.accountId, tx);
-      const fraud = await fraudChain.evaluate(
-        {
-          payerAccountId: agent.accountId,
-          billAmount: new Decimal('300.00'),
-          now: TEST_NOW,
-          excludePaymentId: attemptId,
-        },
-        tx,
-      );
-      if (!fraud.passed) {
-        await tx.payment.update({
-          where: { id: attemptId },
-          data: {
-            state: PaymentState.REJECTED,
-            rejectionReason: fraud.reason,
-          },
-        });
-      } else {
-        await walletService.placeHold(
-          {
-            accountId: agent.accountId,
-            paymentId: attemptId,
-            idempotencyKey: `agent-daily-limit-${attemptId}`,
-            amount: new Decimal('302.50'),
-          },
-          tx,
-        );
-      }
-      return fraud;
+    const result = await paymentFraudHoldService.evaluateAndPlaceHold({
+      paymentId: attemptId,
+      payerAccountId: agent.accountId,
+      idempotencyKey: `agent-daily-limit-${attemptId}`,
+      now: TEST_NOW,
     });
 
-    expect(result).toEqual({
+    expect(result.status).toBe('fraud-rejected');
+    expect(result.fraud).toEqual({
       passed: false,
       reason: 'daily limit exceeded',
       remainingAllowance: new Decimal('200.00'),
@@ -356,6 +294,43 @@ describe('Fraud chain payment integration (MySQL)', () => {
     });
     await expect(
       prisma.hold.count({ where: { paymentId: attemptId } }),
+    ).resolves.toBe(0);
+    await expect(
+      prisma.payment.findUniqueOrThrow({ where: { id: attemptId } }),
+    ).resolves.toMatchObject({
+      state: PaymentState.REJECTED,
+      rejectionReason: 'daily limit exceeded',
+    });
+  });
+
+  it('records an insufficient-funds rejection without creating a hold', async () => {
+    const payer = await createPayer();
+    const paymentId = await createPayment(
+      payer.accountId,
+      payer.accountId,
+      '5.00',
+      PaymentState.INITIATED,
+    );
+
+    const result = await paymentFraudHoldService.evaluateAndPlaceHold({
+      paymentId,
+      payerAccountId: payer.accountId,
+      idempotencyKey: `insufficient-funds-${paymentId}`,
+      now: TEST_NOW,
+    });
+
+    expect(result.status).toBe('insufficient-funds');
+    await expect(
+      prisma.payment.findUniqueOrThrow({ where: { id: paymentId } }),
+    ).resolves.toMatchObject({
+      state: PaymentState.REJECTED,
+      rejectionReason: 'insufficient funds',
+    });
+    await expect(
+      prisma.hold.count({ where: { paymentId } }),
+    ).resolves.toBe(0);
+    await expect(
+      prisma.ledgerEntry.count({ where: { paymentId } }),
     ).resolves.toBe(0);
   });
 
@@ -379,29 +354,15 @@ describe('Fraud chain payment integration (MySQL)', () => {
       PaymentState.INITIATED,
     );
 
-    const result = await prisma.$transaction(async (tx) => {
-      const fraud = await fraudChain.evaluate(
-        {
-          payerAccountId: payer.accountId,
-          billAmount: new Decimal('5.00'),
-          now: TEST_NOW,
-          excludePaymentId: attemptId,
-        },
-        tx,
-      );
-      if (!fraud.passed) {
-        await tx.payment.update({
-          where: { id: attemptId },
-          data: {
-            state: PaymentState.REJECTED,
-            rejectionReason: fraud.reason,
-          },
-        });
-      }
-      return fraud;
+    const result = await paymentFraudHoldService.evaluateAndPlaceHold({
+      paymentId: attemptId,
+      payerAccountId: payer.accountId,
+      idempotencyKey: `velocity-block-${attemptId}`,
+      now: TEST_NOW,
     });
 
-    expect(result).toEqual({
+    expect(result.status).toBe('fraud-rejected');
+    expect(result.fraud).toEqual({
       passed: false,
       reason: 'too many payment attempts',
       blockAccount: true,
