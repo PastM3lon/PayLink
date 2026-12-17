@@ -19,6 +19,7 @@ export interface FixtureScope {
   ledgerEntryIds: Set<string>;
   billerIds: Set<string>;
   billerServiceIds: Set<string>;
+  inquiryIds: Set<string>;
   paymentIds: Set<string>;
   configurationSettingIds: Set<string>;
   auditRecordIds: Set<string>;
@@ -37,6 +38,7 @@ export function createFixtureScope(): FixtureScope {
     ledgerEntryIds: new Set<string>(),
     billerIds: new Set<string>(),
     billerServiceIds: new Set<string>(),
+    inquiryIds: new Set<string>(),
     paymentIds: new Set<string>(),
     configurationSettingIds: new Set<string>(),
     auditRecordIds: new Set<string>(),
@@ -198,6 +200,7 @@ export async function resetTestDatabase(
   scope.ledgerEntryIds.clear();
   scope.billerIds.clear();
   scope.billerServiceIds.clear();
+  scope.inquiryIds.clear();
   scope.paymentIds.clear();
   scope.configurationSettingIds.clear();
   scope.auditRecordIds.clear();
@@ -331,6 +334,12 @@ async function deleteTestFixtureRows(
         where: { id: { in: topUpIds } },
       });
     }
+  }
+
+  if (scope.inquiryIds.size > 0) {
+    await prisma.inquiry.deleteMany({
+      where: { id: { in: [...scope.inquiryIds] } },
+    });
   }
 
   if (scope.billerServiceIds.size > 0) {

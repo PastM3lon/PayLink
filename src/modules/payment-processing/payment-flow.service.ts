@@ -29,7 +29,7 @@ import { findPaymentReplay, type PaymentReplay } from './idempotency';
 import { PaymentFraudHoldService } from './payment-fraud-hold.service';
 import { applyPaymentTransition } from './payment-transition';
 
-const REPLAY_WAIT_MS = 5_000;
+const REPLAY_WAIT_GRACE_MS = 1_000;
 const REPLAY_POLL_MS = 50;
 
 export interface CreatePaymentInput {
@@ -53,6 +53,7 @@ interface CreatedPaymentContext {
   payment: Payment;
   billerProtocol: BillerProtocol;
   isAsynchronous: boolean;
+  rejectionReason?: string;
 }
 
 interface TransactionResult {
@@ -100,15 +101,14 @@ export class PaymentFlowService {
         return { created };
       });
     } catch (error) {
-      if (isIdempotencyUniqueError(error)) {
-        const replay = await this.findReplayWithWait(
-          customerId,
-          idempotencyKey,
-          fingerprint,
-        );
-        if (replay) {
-          return this.waitForReplay(replay);
-        }
+      const replay = await this.findReplayAfterCreationFailure(
+        customerId,
+        idempotencyKey,
+        fingerprint,
+        error,
+      );
+      if (replay) {
+        return this.waitForReplay(replay);
       }
       throw error;
     }
@@ -118,6 +118,11 @@ export class PaymentFlowService {
     }
     if (!result.created) {
       throw new Error('Payment transaction returned no result');
+    }
+    if (result.created.rejectionReason) {
+      const payment = await this.getPaymentById(result.created.payment.id);
+      this.publishRejected(payment, result.created.rejectionReason, now);
+      return toPaymentView(payment);
     }
 
     return this.processCreated(result.created, customerId, idempotencyKey, now);
@@ -179,22 +184,50 @@ export class PaymentFlowService {
     const amountRange = await this.configuration.getAmountRange();
     const serviceMin = new Decimal(billerService.minAmount.toString());
     const serviceMax = new Decimal(billerService.maxAmount.toString());
-    if (
+    const outsideAmountRange =
       amount.lessThan(amountRange.min)
       || amount.greaterThan(amountRange.max)
       || amount.lessThan(serviceMin)
-      || amount.greaterThan(serviceMax)
-    ) {
-      throw new DomainError(
-        'AMOUNT_OUTSIDE_ALLOWED_RANGE',
-        'Amount outside the allowed payment range.',
-        HttpStatus.BAD_REQUEST,
-        {
-          amount: amount.toFixed(2),
-          min: Decimal.max(amountRange.min, serviceMin).toFixed(2),
-          max: Decimal.min(amountRange.max, serviceMax).toFixed(2),
+      || amount.greaterThan(serviceMax);
+    if (outsideAmountRange) {
+      const reason = 'Amount outside the allowed payment range.';
+      const payment = await tx.payment.create({
+        data: {
+          reference: `PAY-${randomUUID()}`,
+          customerId,
+          payerId: customerId,
+          billerServiceId: input.billerServiceId,
+          billInput: input.billInput as Prisma.InputJsonValue,
+          amount: new Prisma.Decimal(amount.toFixed(2)),
+          fee: new Prisma.Decimal('0.00'),
+          total: new Prisma.Decimal(amount.toFixed(2)),
+          state: PaymentState.INITIATED,
+          createdAt: now,
         },
+      });
+      await applyPaymentTransition(
+        tx,
+        payment.id,
+        PaymentState.INITIATED,
+        'reject',
+        now,
+        reason,
+        { rejectionReason: reason },
       );
+      await tx.idempotencyRecord.create({
+        data: {
+          customerId,
+          idempotencyKey,
+          requestFingerprint: fingerprint,
+          paymentId: payment.id,
+        },
+      });
+      return {
+        payment,
+        billerProtocol: billerService.biller.protocol,
+        isAsynchronous: billerService.biller.isAsynchronous,
+        rejectionReason: reason,
+      };
     }
 
     if (billerService.biller.supportsLiveInquiry) {
@@ -499,28 +532,9 @@ export class PaymentFlowService {
     );
   }
 
-  private async findReplayWithWait(
-    customerId: string,
-    idempotencyKey: string,
-    fingerprint: string,
-  ): Promise<PaymentReplay | null> {
-    const deadline = Date.now() + REPLAY_WAIT_MS;
-    while (Date.now() <= deadline) {
-      const replay = await this.prisma.$transaction((tx) =>
-        findPaymentReplay(tx, customerId, idempotencyKey),
-      );
-      if (replay) {
-        compareFingerprint(replay, fingerprint);
-        return replay;
-      }
-      await sleep(REPLAY_POLL_MS);
-    }
-    return null;
-  }
-
   private async waitForReplay(replay: PaymentReplay): Promise<PaymentView> {
     let current = replay;
-    const deadline = Date.now() + REPLAY_WAIT_MS;
+    const deadline = Date.now() + await this.getReplayWaitMs();
     while (isWaitingState(current.state) && Date.now() <= deadline) {
       await sleep(REPLAY_POLL_MS);
       const updated = await this.prisma.payment.findUnique({
@@ -531,6 +545,43 @@ export class PaymentFlowService {
       }
     }
     return toPaymentView(current);
+  }
+
+  private async findReplayAfterCreationFailure(
+    customerId: string,
+    idempotencyKey: string,
+    fingerprint: string,
+    error: unknown,
+  ): Promise<PaymentReplay | null> {
+    const findReplay = () => this.prisma.$transaction((tx) =>
+      findPaymentReplay(tx, customerId, idempotencyKey),
+    );
+    const existing = await findReplay();
+    if (existing) {
+      compareFingerprint(existing, fingerprint);
+      return existing;
+    }
+    if (!isConcurrentCreationError(error)) {
+      return null;
+    }
+
+    const deadline = Date.now() + await this.getReplayWaitMs();
+    while (Date.now() <= deadline) {
+      const replay = await findReplay();
+      if (replay) {
+        compareFingerprint(replay, fingerprint);
+        return replay;
+      }
+      await sleep(REPLAY_POLL_MS);
+    }
+    return null;
+  }
+
+  private async getReplayWaitMs(): Promise<number> {
+    const timeoutSeconds = await this.configuration.getDuration(
+      CONFIGURATION_KEYS.biller.timeoutSeconds,
+    );
+    return timeoutSeconds * 1_000 + REPLAY_WAIT_GRACE_MS;
   }
 
   private async getPaymentById(paymentId: string): Promise<Payment> {
@@ -648,25 +699,13 @@ function isWaitingState(state: PaymentState): boolean {
     || state === PaymentState.FAILED;
 }
 
-function isIdempotencyUniqueError(error: unknown): boolean {
-  if (
-    typeof error !== 'object'
-    || error === null
-    || !('code' in error)
-    || error.code !== 'P2002'
-  ) {
-    return false;
-  }
-  const target = 'meta' in error
-    ? (error.meta as { target?: unknown } | undefined)?.target
-    : undefined;
-  if (typeof target === 'string') {
-    return target.includes('customer_id')
-      && target.includes('idempotency_key');
-  }
-  return Array.isArray(target)
-    && target.includes('customer_id')
-    && target.includes('idempotency_key');
+function isConcurrentCreationError(error: unknown): boolean {
+  return (
+    typeof error === 'object'
+    && error !== null
+    && 'code' in error
+    && (error.code === 'P2002' || error.code === 'P2034')
+  );
 }
 
 function canonicalize(value: unknown): unknown {
