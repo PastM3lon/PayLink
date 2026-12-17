@@ -24,6 +24,15 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -62,7 +71,7 @@ jobs:
         run: docker build -t paylink:${{ github.sha }} .
 
   # Runs only on a push to main, and only after every check above is green.
-  # It runs on a self-hosted runner.
+  # It runs on a self-hosted runner (a machine of the team that has Docker).
   deploy:
     needs: build-lint-test
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -85,4 +94,4 @@ jobs:
         if: failure()
         run: |
           docker tag paylink-app:previous paylink-app:latest
-          docker compose up -d --no-build app
+          docker compose up -d --no-build app notifications-worker
