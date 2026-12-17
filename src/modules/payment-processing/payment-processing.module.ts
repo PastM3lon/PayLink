@@ -8,6 +8,8 @@ import { PaymentEventsModule } from '../../shared/payment-events.module';
 import { PaymentFraudHoldService } from './payment-fraud-hold.service';
 import { PaymentFlowService } from './payment-flow.service';
 import { PaymentController } from './payment.controller';
+import { AgentPaymentController } from './agent-payment.controller';
+import { CommissionPolicy } from './commission-policy';
 import {
   BILLER_GATEWAY,
   FakeBillerGateway,
@@ -22,9 +24,10 @@ import {
     FeesModule,
     PaymentEventsModule,
   ],
-  controllers: [PaymentController],
+  controllers: [PaymentController, AgentPaymentController],
   providers: [
     PaymentFraudHoldService,
+    CommissionPolicy,
     PaymentFlowService,
     FakeBillerGateway,
     { provide: BILLER_GATEWAY, useExisting: FakeBillerGateway },

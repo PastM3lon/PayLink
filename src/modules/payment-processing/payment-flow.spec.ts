@@ -2,7 +2,9 @@ import { PaymentState } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { DomainError } from '../../shared/domain-error';
 import {
+  createAgentPaymentRequestFingerprint,
   createPaymentRequestFingerprint,
+  type CreateAgentPaymentInput,
   PaymentFlowService,
   type CreatePaymentInput,
 } from './payment-flow.service';
@@ -62,6 +64,9 @@ function createDependencies() {
       findUnique: jest.fn(),
       updateMany: jest.fn(),
     },
+    hold: {
+      findUnique: jest.fn(),
+    },
     paymentTransition: {
       create: jest.fn(),
     },
@@ -94,6 +99,9 @@ function createDependencies() {
       max: new Decimal('10000'),
     }),
   };
+  const commissionPolicy = {
+    calculate: jest.fn(),
+  };
   const gateway = {
     pay: jest.fn(),
   };
@@ -107,6 +115,7 @@ function createDependencies() {
     wallet as never,
     feeCalculator as never,
     configuration as never,
+    commissionPolicy as never,
     gateway as never,
     publisher as never,
   );
@@ -144,6 +153,22 @@ describe('PaymentFlowService', () => {
   it('normalizes 100 and 100.00 to the same fingerprint', () => {
     expect(createPaymentRequestFingerprint(input({ amount: '100' })))
       .toBe(createPaymentRequestFingerprint(input({ amount: '100.00' })));
+  });
+
+  it('scopes an agent fingerprint to the customer within the database field limit', () => {
+    const agentInput = (
+      customerId: string,
+    ): CreateAgentPaymentInput => ({ ...input(), customerId });
+
+    const first = createAgentPaymentRequestFingerprint(
+      agentInput('00000000-0000-4000-8000-000000000001'),
+    );
+    const second = createAgentPaymentRequestFingerprint(
+      agentInput('00000000-0000-4000-8000-000000000002'),
+    );
+
+    expect(first).not.toBe(second);
+    expect(first).toHaveLength(64);
   });
 
   it('rejects a different request fingerprint for the same key', async () => {
@@ -413,9 +438,10 @@ describe('PaymentFlowService', () => {
       fraud: { passed: true },
       hold: { ok: true, holdId: HOLD_ID },
     });
-    tx.payment.findUnique.mockResolvedValue(
-      payment({ state: PaymentState.COMPLETED }),
-    );
+    tx.payment.findUnique
+      .mockResolvedValueOnce(payment({ state: PaymentState.SENT_TO_BILLER }))
+      .mockResolvedValue(payment({ state: PaymentState.COMPLETED }));
+    tx.hold.findUnique.mockResolvedValue({ id: HOLD_ID });
     tx.payment.updateMany.mockResolvedValue({ count: 1 });
     configuration.getDuration.mockResolvedValue(10);
     gateway.pay.mockResolvedValue({ outcome: 'confirmed' });
@@ -510,6 +536,10 @@ describe('PaymentFlowService', () => {
       fraud: { passed: true },
       hold: { ok: true, holdId: HOLD_ID },
     });
+    tx.payment.findUnique.mockResolvedValue(
+      payment({ state: PaymentState.SENT_TO_BILLER }),
+    );
+    tx.hold.findUnique.mockResolvedValue({ id: HOLD_ID });
     tx.payment.updateMany.mockResolvedValue({ count: 0 });
     configuration.getDuration.mockResolvedValue(10);
     gateway.pay.mockResolvedValue({ outcome: 'confirmed' });
