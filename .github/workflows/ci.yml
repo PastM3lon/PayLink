@@ -88,7 +88,7 @@ jobs:
         run: docker compose up -d --build
 
       - name: Health check
-        run: node scripts/healthcheck.js
+        run: node Scripts/healthcheck.js
 
       - name: Roll back to the previous version
         if: failure()
