@@ -8,17 +8,24 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "prisma generate && tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "start:dev": "ts-node src/main.ts",
-    "lint": "eslint \"src/**/*.ts\"",
-    "test": "jest"
+    "lint": "eslint \"src/**/*.ts\" \"prisma/**/*.ts\" \"prisma.config.ts\"",
+    "test": "jest",
+    "test:coverage:domain": "jest --coverage --runInBand --testPathIgnorePatterns=wallet.hold-stress.int.spec.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
     "decimal.js": "^10.6.0",
+    "@nestjs/swagger": "^11.4.8",
+    "@prisma/client": "^6.19.3",
+    "bullmq": "^6.7.15",
+    "decimal.js": "^10.6.0",
+    "ioredis": "^6.2.0",
+    "luxon": "^3.7.2",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   },
@@ -26,6 +33,7 @@
     "@eslint/js": "^9.0.0",
     "@nestjs/testing": "^11.0.0",
     "@types/jest": "^29.5.0",
+    "@types/luxon": "^3.7.6",
     "@types/node": "^24.0.0",
     "@types/supertest": "^6.0.0",
     "eslint": "^9.0.0",
@@ -42,6 +50,20 @@
     "testEnvironment": "node",
     "testMatch": [
       "**/src/**/*.spec.ts"
+    ],
+    "collectCoverageFrom": [
+      "src/modules/accounts-wallet/wallet.service.ts",
+      "src/modules/fraud/rules/**/*.ts",
+      "src/modules/fees/**/*.ts",
+      "src/modules/payment-processing/**/*state-machine*.ts",
+      "src/modules/notifications/**/*.ts",
+      "src/shared/payment-event-publisher.ts",
+      "!**/*.spec.ts"
+    ],
+    "coverageDirectory": "<rootDir>/docs/evidence/domain-coverage-baseline",
+    "coverageReporters": [
+      "text",
+      "json-summary"
     ]
   }
 }
