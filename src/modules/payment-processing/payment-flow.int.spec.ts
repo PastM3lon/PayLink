@@ -117,7 +117,7 @@ describe('POST /payments idempotency (MySQL)', () => {
 
   it('returns one payment for simultaneous duplicates without live inquiry', async () => {
     const customer = await createCustomerWithBalance();
-    const serviceId = await createBillerService(false);
+    const serviceId = await createBillerService();
     const input = { ...PAYMENT_INPUT, billerServiceId: serviceId };
 
     const responses = await Promise.all([
@@ -131,7 +131,7 @@ describe('POST /payments idempotency (MySQL)', () => {
 
   it('returns one payment for simultaneous duplicates using the same live inquiry', async () => {
     const customer = await createCustomerWithBalance();
-    const serviceId = await createBillerService(true);
+    const serviceId = await createBillerService({ supportsLiveInquiry: true });
     const inquiryId = await createInquiry(customer.accountId, serviceId);
     const input = {
       ...PAYMENT_INPUT,
@@ -150,7 +150,7 @@ describe('POST /payments idempotency (MySQL)', () => {
 
   it('waits beyond five seconds for the original slow payment to finish', async () => {
     const customer = await createCustomerWithBalance();
-    const serviceId = await createBillerService(false);
+    const serviceId = await createBillerService();
     const input = { ...PAYMENT_INPUT, billerServiceId: serviceId };
     let signalGatewayStarted!: () => void;
     const gatewayStarted = new Promise<void>((resolve) => {
@@ -193,7 +193,7 @@ describe('POST /payments idempotency (MySQL)', () => {
 
   it('allows only one distinct idempotency key to consume a live inquiry', async () => {
     const customer = await createCustomerWithBalance();
-    const serviceId = await createBillerService(true);
+    const serviceId = await createBillerService({ supportsLiveInquiry: true });
     const inquiryId = await createInquiry(customer.accountId, serviceId);
     const input = {
       ...PAYMENT_INPUT,
@@ -201,22 +201,94 @@ describe('POST /payments idempotency (MySQL)', () => {
       inquiryId,
     };
 
+    const startedAt = Date.now();
     const responses = await Promise.all([
       sendPayment(customer.accountId, input, 'first-inquiry-key'),
       sendPayment(customer.accountId, input, 'second-inquiry-key'),
     ]);
+    const elapsedMs = Date.now() - startedAt;
+    const loser = responses.find((response) => response.status !== 201);
 
     expect(responses.filter((response) => response.status === 201)).toHaveLength(1);
-    expect(responses.filter((response) => response.status !== 201)).toHaveLength(1);
+    expect(loser).toBeDefined();
+    expect(loser?.status).toBe(409);
+    expect(loser?.body).toMatchObject({ code: 'INQUIRY_ALREADY_USED' });
+    expect(elapsedMs).toBeLessThan(3_000);
     await expectSinglePaymentHoldAndGatewayCall(customer.accountId, serviceId);
     await expect(
       prisma.inquiry.findUniqueOrThrow({ where: { id: inquiryId } }),
     ).resolves.toMatchObject({ used: true });
   });
 
+  it('immediately replays an asynchronous payment resting in SENT_TO_BILLER', async () => {
+    const customer = await createCustomerWithBalance();
+    const serviceId = await createBillerService({
+      protocol: BillerProtocol.REST_JSON_ASYNC,
+      isAsynchronous: true,
+    });
+    const input = { ...PAYMENT_INPUT, billerServiceId: serviceId };
+    gatewayPay.mockResolvedValue({ outcome: 'accepted' });
+
+    const first = await sendPayment(
+      customer.accountId,
+      input,
+      'duplicate-async-payment',
+    );
+    const startedAt = Date.now();
+    const replay = await sendPayment(
+      customer.accountId,
+      input,
+      'duplicate-async-payment',
+    );
+
+    expect(first.status).toBe(201);
+    expect(first.body.state).toBe(PaymentState.SENT_TO_BILLER);
+    expect(replay.status).toBe(201);
+    expect(replay.body).toMatchObject({
+      reference: first.body.reference,
+      state: PaymentState.SENT_TO_BILLER,
+    });
+    expect(Date.now() - startedAt).toBeLessThan(3_000);
+    await expectSinglePaymentHoldAndGatewayCall(customer.accountId, serviceId);
+  });
+
+  it('immediately replays a NetCo payment resting in FUNDS_HELD', async () => {
+    const customer = await createCustomerWithBalance();
+    const serviceId = await createBillerService({
+      protocol: BillerProtocol.BATCH_CSV,
+    });
+    const input = { ...PAYMENT_INPUT, billerServiceId: serviceId };
+
+    const first = await sendPayment(
+      customer.accountId,
+      input,
+      'duplicate-netco-payment',
+    );
+    const startedAt = Date.now();
+    const replay = await sendPayment(
+      customer.accountId,
+      input,
+      'duplicate-netco-payment',
+    );
+
+    expect(first.status).toBe(201);
+    expect(first.body.state).toBe(PaymentState.FUNDS_HELD);
+    expect(replay.status).toBe(201);
+    expect(replay.body).toMatchObject({
+      reference: first.body.reference,
+      state: PaymentState.FUNDS_HELD,
+    });
+    expect(Date.now() - startedAt).toBeLessThan(3_000);
+    await expectSinglePaymentHoldAndGatewayCall(
+      customer.accountId,
+      serviceId,
+      0,
+    );
+  });
+
   it('stores and replays an out-of-range amount as rejected without a hold', async () => {
     const customer = await createCustomerWithBalance();
-    const serviceId = await createBillerService(false);
+    const serviceId = await createBillerService();
     const input = {
       ...PAYMENT_INPUT,
       amount: '4.99',
@@ -294,15 +366,19 @@ describe('POST /payments idempotency (MySQL)', () => {
     return customer;
   }
 
-  async function createBillerService(supportsLiveInquiry: boolean): Promise<string> {
+  async function createBillerService(options: {
+    supportsLiveInquiry?: boolean;
+    protocol?: BillerProtocol;
+    isAsynchronous?: boolean;
+  } = {}): Promise<string> {
     const biller = await prisma.biller.create({
       data: {
         name: `Idempotency test biller ${randomUUID()}`,
-        protocol: BillerProtocol.REST_JSON,
+        protocol: options.protocol ?? BillerProtocol.REST_JSON,
         active: true,
-        supportsLiveInquiry,
+        supportsLiveInquiry: options.supportsLiveInquiry ?? false,
         supportsStatusQuery: true,
-        isAsynchronous: false,
+        isAsynchronous: options.isAsynchronous ?? false,
       },
     });
     fixtures.billerIds.add(biller.id);
@@ -363,6 +439,7 @@ describe('POST /payments idempotency (MySQL)', () => {
   async function expectSinglePaymentHoldAndGatewayCall(
     customerId: string,
     billerServiceId: string,
+    expectedGatewayCalls = 1,
   ): Promise<void> {
     const payments = await prisma.payment.findMany({
       where: { customerId, billerServiceId },
@@ -372,7 +449,7 @@ describe('POST /payments idempotency (MySQL)', () => {
     await expect(
       prisma.hold.count({ where: { paymentId: payments[0].id } }),
     ).resolves.toBe(1);
-    expect(gatewayPay).toHaveBeenCalledTimes(1);
+    expect(gatewayPay).toHaveBeenCalledTimes(expectedGatewayCalls);
   }
 });
 

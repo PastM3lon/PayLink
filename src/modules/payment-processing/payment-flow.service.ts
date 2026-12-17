@@ -105,6 +105,7 @@ export class PaymentFlowService {
         customerId,
         idempotencyKey,
         fingerprint,
+        input.inquiryId,
         error,
       );
       if (replay) {
@@ -275,6 +276,22 @@ export class PaymentFlowService {
       );
     }
 
+    if (input.inquiryId) {
+      const consumed = await tx.inquiry.updateMany({
+        where: {
+          id: input.inquiryId,
+          customerId,
+          billerServiceId: input.billerServiceId,
+          used: false,
+          amountDue: new Prisma.Decimal(amount.toFixed(2)),
+        },
+        data: { used: true },
+      });
+      if (consumed.count !== 1) {
+        throw inquiryAlreadyUsedError(input.inquiryId);
+      }
+    }
+
     const payment = await tx.payment.create({
       data: {
         reference: `PAY-${randomUUID()}`,
@@ -290,27 +307,6 @@ export class PaymentFlowService {
         createdAt: now,
       },
     });
-
-    if (input.inquiryId) {
-      const consumed = await tx.inquiry.updateMany({
-        where: {
-          id: input.inquiryId,
-          customerId,
-          billerServiceId: input.billerServiceId,
-          used: false,
-          amountDue: new Prisma.Decimal(amount.toFixed(2)),
-        },
-        data: { used: true },
-      });
-      if (consumed.count !== 1) {
-        throw new DomainError(
-          'INQUIRY_ALREADY_USED',
-          'The inquiry has already been used',
-          HttpStatus.CONFLICT,
-          { inquiryId: input.inquiryId },
-        );
-      }
-    }
 
     await tx.idempotencyRecord.create({
       data: {
@@ -369,12 +365,7 @@ export class PaymentFlowService {
       );
     }
     if (inquiry.used) {
-      throw new DomainError(
-        'INQUIRY_ALREADY_USED',
-        'The inquiry has already been used',
-        HttpStatus.CONFLICT,
-        { inquiryId },
-      );
+      throw inquiryAlreadyUsedError(inquiryId);
     }
     if (!new Decimal(inquiry.amountDue.toString()).equals(amount)) {
       throw new DomainError(
@@ -534,6 +525,10 @@ export class PaymentFlowService {
 
   private async waitForReplay(replay: PaymentReplay): Promise<PaymentView> {
     let current = replay;
+    if (!isWaitingState(current.state) || isRestingReplay(current)) {
+      return toPaymentView(current);
+    }
+
     const deadline = Date.now() + await this.getReplayWaitMs();
     while (isWaitingState(current.state) && Date.now() <= deadline) {
       await sleep(REPLAY_POLL_MS);
@@ -541,7 +536,15 @@ export class PaymentFlowService {
         where: { id: current.id },
       });
       if (updated) {
-        current = updated as PaymentReplay;
+        current = {
+          ...updated,
+          requestFingerprint: current.requestFingerprint,
+          billerProtocol: current.billerProtocol,
+          isAsynchronous: current.isAsynchronous,
+        };
+        if (isRestingReplay(current)) {
+          break;
+        }
       }
     }
     return toPaymentView(current);
@@ -551,6 +554,7 @@ export class PaymentFlowService {
     customerId: string,
     idempotencyKey: string,
     fingerprint: string,
+    inquiryId: string | undefined,
     error: unknown,
   ): Promise<PaymentReplay | null> {
     const findReplay = () => this.prisma.$transaction((tx) =>
@@ -564,6 +568,7 @@ export class PaymentFlowService {
     if (!isConcurrentCreationError(error)) {
       return null;
     }
+    await this.throwIfInquiryUsed(inquiryId);
 
     const deadline = Date.now() + await this.getReplayWaitMs();
     while (Date.now() <= deadline) {
@@ -572,9 +577,23 @@ export class PaymentFlowService {
         compareFingerprint(replay, fingerprint);
         return replay;
       }
+      await this.throwIfInquiryUsed(inquiryId);
       await sleep(REPLAY_POLL_MS);
     }
     return null;
+  }
+
+  private async throwIfInquiryUsed(inquiryId: string | undefined): Promise<void> {
+    if (!inquiryId) {
+      return;
+    }
+    const inquiry = await this.prisma.inquiry.findUnique({
+      where: { id: inquiryId },
+      select: { used: true },
+    });
+    if (inquiry?.used) {
+      throw inquiryAlreadyUsedError(inquiryId);
+    }
   }
 
   private async getReplayWaitMs(): Promise<number> {
@@ -697,6 +716,28 @@ function isWaitingState(state: PaymentState): boolean {
     || state === PaymentState.FUNDS_HELD
     || state === PaymentState.SENT_TO_BILLER
     || state === PaymentState.FAILED;
+}
+
+function isRestingReplay(payment: PaymentReplay): boolean {
+  return (
+    (
+      payment.state === PaymentState.FUNDS_HELD
+      && payment.billerProtocol === BillerProtocol.BATCH_CSV
+    )
+    || (
+      payment.state === PaymentState.SENT_TO_BILLER
+      && payment.isAsynchronous === true
+    )
+  );
+}
+
+function inquiryAlreadyUsedError(inquiryId: string): DomainError {
+  return new DomainError(
+    'INQUIRY_ALREADY_USED',
+    'The inquiry has already been used',
+    HttpStatus.CONFLICT,
+    { inquiryId },
+  );
 }
 
 function isConcurrentCreationError(error: unknown): boolean {
