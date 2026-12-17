@@ -32,6 +32,10 @@ npx prisma db seed
 The Prisma config loads `.env` when present. Compose continues to supply
 `DATABASE_URL` directly to its services.
 
+Fee rules and promotions are stored in [`config/fees.json`](./config/fees.json).
+Edit that file and restart the app (or the Compose service) for changes to load.
+For another file location, set `PAYLINK_FEE_CONFIG_PATH`.
+
 ## Run checks locally
 
 Prerequisite: Node.js 24.
