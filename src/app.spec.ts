@@ -74,6 +74,12 @@ describe('GET /health', () => {
     };
 
     const accountPost = openApi.paths['/accounts'].post;
+    const accountBlockPost = openApi.paths['/accounts/{id}/block'].post;
+    const accountUnblockPost = openApi.paths['/accounts/{id}/unblock'].post;
+    const auditGet = openApi.paths['/audit-records'].get;
+    const configurationGet = openApi.paths['/configuration/{key}'].get;
+    const configurationListGet = openApi.paths['/configuration'].get;
+    const configurationPut = openApi.paths['/configuration/{key}'].put;
     const walletGet = openApi.paths['/wallet'].get;
     const topUpPost = openApi.paths['/wallet/top-ups'].post;
 
@@ -87,6 +93,19 @@ describe('GET /health', () => {
       accountPost.responses?.['409'].content?.['application/json']?.schema
         .$ref,
     ).toBe('#/components/schemas/ApiErrorResponseDto');
+    for (const operation of [
+      accountBlockPost,
+      accountUnblockPost,
+      auditGet,
+      configurationGet,
+      configurationListGet,
+      configurationPut,
+    ]) {
+      expect(
+        operation.responses?.['401'].content?.['application/json']?.schema
+          .$ref,
+      ).toBe('#/components/schemas/ApiErrorResponseDto');
+    }
     expect(openApi.paths['/wallet'].get.security).toContainEqual({
       'X-Account-Id': [],
     });

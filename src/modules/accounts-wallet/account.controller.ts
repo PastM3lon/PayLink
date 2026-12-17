@@ -18,6 +18,7 @@ import {
   ApiOperation,
   ApiSecurity,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { AccountRole } from '@prisma/client';
 import type { AuthenticatedRequest } from '../../shared/auth/authenticated-request';
@@ -63,6 +64,7 @@ export class AccountController {
   @ApiConflictResponse({ type: ApiErrorResponseDto })
   @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
   async block(
     @Param('id') accountId: string,
     @Body() input: BlockAccountDto,
@@ -92,6 +94,7 @@ export class AccountController {
   @ApiOkResponse({ type: AccountBlockStateResponseDto })
   @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
   unblock(
     @Param('id') accountId: string,
     @Req() request: AuthenticatedRequest,
