@@ -1,6 +1,6 @@
 # ADR-002: How modules communicate
 
-- **Status:** Accepted for the code that exists; the Payment Processing side is to be confirmed
+- **Status:** Accepted and implemented
 - **Date:** 2026-12-17
 - **Decision owner:** Member D (architecture)
 
@@ -23,12 +23,13 @@ receipt SMS, reconciliation, audit reports).
 
 Option 3.
 
-1. **Money path: synchronous calls inside one database transaction.**
-   Payment Processing calls Fraud Checks, then the wallet places the hold,
-   then the biller is called through the `Biller` interface owned by Payment
-   Processing and implemented by one adapter per biller. The audit record is
-   written in the same transaction (`AuditLog.record(entry, tx)`), so a money
-   movement never exists without its audit record (NFR-5).
+1. **Money path: synchronous calls, and every money movement in one database
+   transaction.** Payment Processing calls Fraud Checks, then the wallet places
+   the hold, then the biller is called through the gateway interface owned by
+   Payment Processing (one adapter per biller). Each money movement (hold,
+   confirm, release) is written in its own database transaction together with
+   its audit record (`AuditLog.record(entry, tx)`), so a money movement never
+   exists without its audit record (NFR-5).
 2. **Side effects: events.** Payment Processing publishes one of
    `PaymentCompleted`, `PaymentFailed`, `PaymentRejected` on a shared
    `PaymentEventPublisher` (Observer pattern, `src/shared/`). Publishing does
@@ -41,9 +42,10 @@ Option 3.
 Biller callbacks (TopUpNet) enter through the API, are handed to Biller
 Integration, and are applied to the payment by Payment Processing.
 
-> TODO(Member D): confirm with Member B that Payment Processing calls
-> `publisher.publish(...)` after every final outcome. The consumer side
-> (Notifications) is done and tested; without the publish call no SMS is sent.
+Confirmed in the code: `payment-flow.service.ts` publishes `PaymentCompleted`,
+`PaymentFailed` or `PaymentRejected` after the database work of the payment is
+done. A payment that ends in `Unknown` publishes nothing, because the customer
+is not notified until the outcome is known.
 
 ## Consequences
 
