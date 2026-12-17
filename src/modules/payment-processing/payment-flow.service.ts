@@ -15,7 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DomainError } from '../../shared/domain-error';
 import { PaymentEventPublisher } from '../../shared/payment-event-publisher';
-import { FeeCalculator } from '../../fees/fee-calculator';
+import { FeeCalculator } from '../fees/fee-calculator';
 import {
   ConfigurationService,
   CONFIGURATION_KEYS,

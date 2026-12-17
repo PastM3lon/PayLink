@@ -1,7 +1,7 @@
 import { Module } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { HealthController } from "./health/health.controller";
-import { FeesModule } from "./fees/fees.module";
+import { FeesModule } from "./modules/fees/fees.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { AccountsWalletModule } from "./modules/accounts-wallet";
 import { FraudModule } from "./modules/fraud";

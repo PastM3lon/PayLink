@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ConfigurationModule } from '../modules/configuration';
+import { ConfigurationModule } from '../configuration';
 import { FEE_CONFIGURATION, FeeCalculator } from './fee-calculator';
 import { ConfigurationFeeConfiguration } from './configuration-fee-configuration';
 

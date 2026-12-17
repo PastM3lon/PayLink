@@ -1,7 +1,7 @@
 import Decimal from 'decimal.js';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { FeeConfiguration } from './fee-configuration';
-import { DomainError } from '../shared/domain-error';
+import { DomainError } from '../../shared/domain-error';
 import {
   FixedFeeStrategy,
   PercentageFeeStrategy,

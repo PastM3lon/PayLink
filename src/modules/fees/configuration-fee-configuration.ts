@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   CONFIGURATION_KEYS,
   ConfigurationService,
-} from '../modules/configuration';
+} from '../configuration';
 import type {
   FeeConfiguration,
   FeeRule,

@@ -1,4 +1,4 @@
-import { CONFIGURATION_KEYS } from '../modules/configuration';
+import { CONFIGURATION_KEYS } from '../configuration';
 import { ConfigurationFeeConfiguration } from './configuration-fee-configuration';
 
 describe('ConfigurationFeeConfiguration', () => {

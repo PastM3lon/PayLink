@@ -2,17 +2,17 @@ import { INestApplication } from '@nestjs/common';
 import { AccountRole, BillerProtocol } from '@prisma/client';
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
-import { AppModule } from '../app.module';
-import { PrismaService } from '../prisma/prisma.service';
+import { AppModule } from '../../app.module';
+import { PrismaService } from '../../prisma/prisma.service';
 import {
   CONFIGURATION_KEYS,
   ConfigurationService,
-} from '../modules/configuration';
+} from '../configuration';
 import {
   createFixtureScope,
   createTestAccount,
   resetTestDatabase,
-} from '../../test/paylink.fixtures';
+} from '../../../test/paylink.fixtures';
 import { FeeCalculator } from './fee-calculator';
 
 interface SavedSetting {
