@@ -12,7 +12,7 @@ import { PaymentEventsModule } from "./shared/payment-events.module";
 
 @Module({
   imports: [PrismaModule, AccountsWalletModule, FraudModule, PaymentProcessingModule,PaymentEventsModule, NotificationsModule, FeesModule],
-import { Module } from '@nestjs/common';
+import: { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
