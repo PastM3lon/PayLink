@@ -11,7 +11,7 @@ import { NotificationsModule } from "./modules/notifications";
 import { PaymentEventsModule } from "./shared/payment-events.module";
 
 @Module({
-  imports: [PrismaModule, AccountsWalletModule, FraudModule, PaymentEventsModule, NotificationsModule, FeesModule],
+  imports: [PrismaModule, AccountsWalletModule, FraudModule, PaymentProcessingModule,PaymentEventsModule, NotificationsModule, FeesModule],
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { HealthController } from './health/health.controller';
@@ -24,15 +24,6 @@ import { NotificationsModule } from './modules/notifications';
 import { PaymentEventsModule } from './shared/payment-events.module';
 import { PaymentProcessingModule } from './modules/payment-processing';
 
-@Module({
-  imports: [
-    PrismaModule,
-    AccountsWalletModule,
-    FraudModule,
-    PaymentProcessingModule,
-    PaymentEventsModule,
-    NotificationsModule,
-  ],
   controllers: [HealthController],
 
   providers: [
