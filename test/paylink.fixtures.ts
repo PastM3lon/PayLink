@@ -239,6 +239,10 @@ async function deleteTestFixtureRows(
       where: { paymentId: { in: [...scope.paymentIds] } },
     });
 
+    await prisma.paymentTransition.deleteMany({
+      where: { paymentId: { in: [...scope.paymentIds] } },
+    });
+
     await prisma.payment.deleteMany({
       where: { id: { in: [...scope.paymentIds] } },
     });
