@@ -11,6 +11,7 @@ import {
   type HoldResult,
 } from '../accounts-wallet';
 import type { FraudResult } from '../fraud';
+import { applyPaymentTransition } from './payment-transition';
 
 export interface PaymentFraudHoldInput {
   paymentId: string;
@@ -76,13 +77,16 @@ export class PaymentFraudHoldService {
           tx,
         );
         if (!fraud.passed) {
-          await tx.payment.update({
-            where: { id: input.paymentId },
-            data: {
-              state: PaymentState.REJECTED,
-              rejectionReason: fraud.reason,
-            },
-          });
+          const reason = fraud.reason ?? 'fraud check failed';
+          await applyPaymentTransition(
+            tx,
+            input.paymentId,
+            PaymentState.INITIATED,
+            'reject',
+            input.now,
+            reason,
+            { rejectionReason: reason },
+          );
           return { status: 'fraud-rejected', fraud };
         }
 
@@ -96,20 +100,25 @@ export class PaymentFraudHoldService {
           tx,
         );
         if (hold.ok === false) {
-          await tx.payment.update({
-            where: { id: input.paymentId },
-            data: {
-              state: PaymentState.REJECTED,
-              rejectionReason: 'insufficient funds',
-            },
-          });
+          await applyPaymentTransition(
+            tx,
+            input.paymentId,
+            PaymentState.INITIATED,
+            'reject',
+            input.now,
+            'insufficient funds',
+            { rejectionReason: 'insufficient funds' },
+          );
           return { status: 'insufficient-funds', fraud, hold };
         }
 
-        await tx.payment.update({
-          where: { id: input.paymentId },
-          data: { state: PaymentState.FUNDS_HELD },
-        });
+        await applyPaymentTransition(
+          tx,
+          input.paymentId,
+          PaymentState.INITIATED,
+          'holdFunds',
+          input.now,
+        );
         return { status: 'held', fraud, hold };
       },
     );

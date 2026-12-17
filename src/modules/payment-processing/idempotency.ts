@@ -1,11 +1,15 @@
 import type { Payment } from '@prisma/client';
 import type { Tx } from '../accounts-wallet';
 
+export type PaymentReplay = Payment & {
+  requestFingerprint: string;
+};
+
 export async function findPaymentReplay(
   tx: Tx,
   customerId: string,
   idempotencyKey: string,
-): Promise<Payment | null> {
+): Promise<PaymentReplay | null> {
   const record = await tx.idempotencyRecord.findUnique({
     where: {
       customerId_idempotencyKey: {
@@ -16,5 +20,10 @@ export async function findPaymentReplay(
     include: { payment: true },
   });
 
-  return record?.payment ?? null;
+  return record
+    ? {
+        ...record.payment,
+        requestFingerprint: record.requestFingerprint,
+      }
+    : null;
 }
