@@ -189,6 +189,28 @@ class PaymentTransition {
   reason
   occurredAt
 }
+abstract class BasePaymentState {
+  perform(action, occurredAt, reason)
+  holdFunds(occurredAt, reason)
+  reject(occurredAt, reason)
+  markSentToBiller(occurredAt, reason)
+  complete(occurredAt, reason)
+  fail(occurredAt, reason)
+  markUnknown(occurredAt, reason)
+  refund(occurredAt, reason)
+}
+class PaymentStateMachine {
+  state
+  perform(action, occurredAt, reason)
+}
+class InitiatedPaymentState
+class FundsHeldPaymentState
+class SentToBillerPaymentState
+class CompletedPaymentState
+class RejectedPaymentState
+class FailedPaymentState
+class UnknownPaymentState
+class RefundedPaymentState
 class Inquiry {
   id
   amountDue
@@ -373,6 +395,16 @@ Payment "1" *-- "0..*" BillerResponseLog
 Payment "1" -- "0..*" Notification
 Payment "1" -- "0..3" RetryCommand
 Payment ..> PaymentState
+PaymentStateMachine o-- BasePaymentState : current state
+PaymentStateMachine ..> PaymentState
+BasePaymentState <|-- InitiatedPaymentState
+BasePaymentState <|-- FundsHeldPaymentState
+BasePaymentState <|-- SentToBillerPaymentState
+BasePaymentState <|-- CompletedPaymentState
+BasePaymentState <|-- RejectedPaymentState
+BasePaymentState <|-- FailedPaymentState
+BasePaymentState <|-- UnknownPaymentState
+BasePaymentState <|-- RefundedPaymentState
 LedgerEntry "0..*" -- "0..1" Payment
 Payment ..> CommissionPolicy : commission on completion
 
