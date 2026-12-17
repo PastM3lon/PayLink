@@ -11,10 +11,9 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
+import { DateTime } from 'luxon';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
-import { FEE_CONFIGURATION } from '../../fees/fee-calculator';
-import type { FeeConfiguration } from '../../fees/fee-configuration';
 import {
   CONFIGURATION_KEYS,
   ConfigurationService,
@@ -44,7 +43,6 @@ describe('POST /agent/payments (MySQL)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let configuration: ConfigurationService;
-  let feeConfiguration: FeeConfiguration;
   let gateway: FakeBillerGateway;
   let publisher: PaymentEventPublisher;
   let fixtures = createFixtureScope();
@@ -65,7 +63,6 @@ describe('POST /agent/payments (MySQL)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     configuration = app.get(ConfigurationService);
-    feeConfiguration = app.get<FeeConfiguration>(FEE_CONFIGURATION);
     gateway = app.get(FakeBillerGateway);
     publisher = app.get(PaymentEventPublisher);
   });
@@ -74,7 +71,6 @@ describe('POST /agent/payments (MySQL)', () => {
     fixtures = createFixtureScope();
     savedSettings = new Map<string, SavedSetting | null>();
     publishedEvents = [];
-    feeConfiguration.setPromotions([]);
     const admin = await createTestAccount(prisma, fixtures, AccountRole.ADMIN);
     const values = [
       [CONFIGURATION_KEYS.dailyLimits.basic, '5000.00'],
@@ -85,7 +81,15 @@ describe('POST /agent/payments (MySQL)', () => {
       [CONFIGURATION_KEYS.velocity.windowSeconds, '60'],
       [CONFIGURATION_KEYS.velocity.blockMinutes, '10'],
       [CONFIGURATION_KEYS.biller.timeoutSeconds, '10'],
+      [CONFIGURATION_KEYS.fees.electricityFixed, '2.50'],
+      [CONFIGURATION_KEYS.fees.waterFixed, '2.50'],
+      [CONFIGURATION_KEYS.fees.mobileRatePercent, '1.5'],
+      [CONFIGURATION_KEYS.fees.mobileMinimum, '1.00'],
+      [CONFIGURATION_KEYS.fees.internetThreshold, '200.00'],
+      [CONFIGURATION_KEYS.fees.internetUpToThreshold, '2.00'],
+      [CONFIGURATION_KEYS.fees.internetAboveThreshold, '4.00'],
       [CONFIGURATION_KEYS.agent.commissionSharePercent, '40'],
+      [CONFIGURATION_KEYS.system.timeZone, 'Africa/Cairo'],
       [CONFIGURATION_KEYS.notification.retryCount, '3'],
       [CONFIGURATION_KEYS.notification.retryDelaysMinutes, '[1,5,15]'],
       [CONFIGURATION_KEYS.system.feeIncomeAccountId, admin.accountId],
@@ -104,7 +108,6 @@ describe('POST /agent/payments (MySQL)', () => {
   afterEach(async () => {
     unsubscribe?.();
     unsubscribe = undefined;
-    feeConfiguration.setPromotions([]);
 
     for (const [key, value] of savedSettings) {
       if (value) {
@@ -131,6 +134,12 @@ describe('POST /agent/payments (MySQL)', () => {
       for (const payment of payments) {
         fixtures.paymentIds.add(payment.id);
       }
+    }
+
+    if (fixtures.billerIds.size > 0) {
+      await prisma.promotion.deleteMany({
+        where: { billerId: { in: [...fixtures.billerIds] } },
+      });
     }
 
     await resetTestDatabase(prisma, fixtures);
@@ -321,15 +330,17 @@ describe('POST /agent/payments (MySQL)', () => {
   it('AC-6 awards no commission when a promotion makes the fee zero', async () => {
     const { customer, agent } = await createAccounts('1000.00');
     const billerService = await createBillerService(false);
-    const date = new Date().toISOString().slice(0, 10);
-    billerService.feeConfiguration.setPromotions([
-      {
-        id: `agent-promotion-${randomUUID()}`,
+    const date = DateTime.now().setZone('Africa/Cairo').toISODate();
+    if (!date) {
+      throw new Error('Could not determine the current date in Africa/Cairo');
+    }
+    await prisma.promotion.create({
+      data: {
         billerId: billerService.billerId,
-        startDate: date,
-        endDate: date,
+        startDate: new Date(`${date}T00:00:00.000Z`),
+        endDate: new Date(`${date}T00:00:00.000Z`),
       },
-    ]);
+    });
 
     const response = await submitAgentPayment(agent.accountId, {
       customerId: customer.accountId,
@@ -404,7 +415,7 @@ describe('POST /agent/payments (MySQL)', () => {
         fee: new Prisma.Decimal('0.00'),
         total: new Prisma.Decimal('4800.00'),
         state: PaymentState.COMPLETED,
-        createdAt: new Date(Date.now() - 60 * 60 * 1000),
+        createdAt: new Date(),
       },
     });
 
@@ -570,7 +581,6 @@ describe('POST /agent/payments (MySQL)', () => {
   async function createBillerService(supportsLiveInquiry: boolean): Promise<{
     billerId: string;
     serviceId: string;
-    feeConfiguration: FeeConfiguration;
   }> {
     const biller = await prisma.biller.create({
       data: {
@@ -598,7 +608,6 @@ describe('POST /agent/payments (MySQL)', () => {
     return {
       billerId: biller.id,
       serviceId: service.id,
-      feeConfiguration,
     };
   }
 

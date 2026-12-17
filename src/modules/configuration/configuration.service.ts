@@ -33,6 +33,13 @@ export interface PromotionDateRange {
   excludePromotionId?: string;
 }
 
+export interface PromotionSettingView {
+  id: string;
+  billerId: string;
+  startDate: Date;
+  endDate: Date;
+}
+
 function collectConfigurationKeys(value: unknown): string[] {
   if (typeof value === 'string') {
     return [value];
@@ -235,6 +242,18 @@ export class ConfigurationService {
     return this.prisma.configurationSetting.findMany({
       select: { key: true, value: true, updatedAt: true },
       orderBy: { key: 'asc' },
+    });
+  }
+
+  async getPromotions(): Promise<PromotionSettingView[]> {
+    return this.prisma.promotion.findMany({
+      select: {
+        id: true,
+        billerId: true,
+        startDate: true,
+        endDate: true,
+      },
+      orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
     });
   }
 

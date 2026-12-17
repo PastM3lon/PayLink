@@ -333,24 +333,12 @@ export class PaymentFlowService {
     }
 
     const feeRuleKey = normalizeFeeRuleKey(billerService.name);
-    let quote;
-    try {
-      quote = this.feeCalculator.calculate(
-        billerService.billerId,
-        feeRuleKey,
-        amount,
-        now,
-      );
-    } catch (error) {
-      throw new DomainError(
-        'FEE_RULE_NOT_FOUND',
-        error instanceof Error
-          ? error.message
-          : 'No fee rule configured for the biller service',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-        { billerServiceId: input.billerServiceId, feeRuleKey },
-      );
-    }
+    const quote = await this.feeCalculator.calculate(
+      billerService.billerId,
+      feeRuleKey,
+      amount,
+      now,
+    );
 
     if (input.inquiryId) {
       const consumed = await tx.inquiry.updateMany({

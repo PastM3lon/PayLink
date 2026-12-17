@@ -8,18 +8,19 @@ export interface PromotionDefinition {
 export class Promotion {
   constructor(private readonly definition: PromotionDefinition) {}
 
-  isActive(billerId: string, date: Date): boolean {
+  isActive(billerId: string, date: Date, timeZone: string): boolean {
     if (this.definition.billerId !== billerId) {
       return false;
     }
 
-    return this.dateKeyInCairo(date) >= this.definition.startDate
-      && this.dateKeyInCairo(date) <= this.definition.endDate;
+    const dateKey = this.dateKeyInTimeZone(date, timeZone);
+    return dateKey >= this.definition.startDate
+      && dateKey <= this.definition.endDate;
   }
 
-  private dateKeyInCairo(date: Date): string {
+  private dateKeyInTimeZone(date: Date, timeZone: string): string {
     const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'Africa/Cairo',
+      timeZone,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
