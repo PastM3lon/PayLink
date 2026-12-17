@@ -17,6 +17,19 @@ services:
       retries: 20
       start_period: 20s
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]   # keep queued jobs if Redis restarts
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   migrate:
     build:
       context: .
@@ -48,17 +61,37 @@ services:
     environment:
       PORT: 3000
       DATABASE_URL: mysql://${MYSQL_USER:-paylink}:${MYSQL_PASSWORD:-paylinkpass}@db:3306/${MYSQL_DATABASE:-paylink}
+      REDIS_URL: redis://redis:6379
     depends_on:
       db:
         condition: service_healthy
       seed:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  notifications-worker:
+    build: .
+    image: paylink-app:latest
+    command: ["node", "dist/notifications-worker.js"]
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-paylink}:${MYSQL_PASSWORD:-paylinkpass}@db:3306/${MYSQL_DATABASE:-paylink}
+      REDIS_URL: redis://redis:6379
+      SMS_MOCK_DOWN: ${SMS_MOCK_DOWN:-false}   # true = the mock SMS provider is down
+    depends_on:
+      db:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
 
   integration-test:
     build:
@@ -67,13 +100,17 @@ services:
     command: ["npm", "test", "--", "--runInBand"]
     environment:
       DATABASE_URL: mysql://${MYSQL_USER:-paylink}:${MYSQL_PASSWORD:-paylinkpass}@db:3306/${MYSQL_DATABASE:-paylink}
+      TEST_REDIS_URL: redis://redis:6379
     depends_on:
       db:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     profiles:
       - test
 
 volumes:
   db_data:
+  redis_data:

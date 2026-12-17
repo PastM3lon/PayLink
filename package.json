@@ -4,7 +4,9 @@
   "private": true,
   "description": "PayLink bill-payment and wallet backend (CS352 year work project)",
   "main": "dist/main.js",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "build": "prisma generate && tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
@@ -19,7 +21,9 @@
     "@nestjs/platform-express": "^11.0.0",
     "@nestjs/swagger": "^11.4.8",
     "@prisma/client": "^6.19.3",
+    "bullmq": "^6.7.15",
     "decimal.js": "^10.6.0",
+    "ioredis": "^6.2.0",
     "luxon": "^3.7.2",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
@@ -43,7 +47,9 @@
   "jest": {
     "preset": "ts-jest",
     "testEnvironment": "node",
-    "testMatch": ["**/src/**/*.spec.ts"],
+    "testMatch": [
+      "**/src/**/*.spec.ts"
+    ],
     "collectCoverageFrom": [
       "src/modules/accounts-wallet/wallet.service.ts",
       "src/modules/fraud/rules/**/*.ts",
@@ -54,6 +60,9 @@
       "!**/*.spec.ts"
     ],
     "coverageDirectory": "<rootDir>/docs/evidence/domain-coverage-baseline",
-    "coverageReporters": ["text", "json-summary"]
+    "coverageReporters": [
+      "text",
+      "json-summary"
+    ]
   }
 }
