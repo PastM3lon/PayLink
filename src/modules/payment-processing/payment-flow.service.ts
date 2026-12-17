@@ -775,7 +775,8 @@ export class PaymentFlowService {
 export function createPaymentRequestFingerprint(
   input: CreatePaymentInput,
 ): string {
-  return JSON.stringify(paymentFingerprintFields(input));
+  const fingerprint = JSON.stringify(paymentFingerprintFields(input));
+  return createHash('sha256').update(fingerprint).digest('hex');
 }
 
 export function createAgentPaymentRequestFingerprint(

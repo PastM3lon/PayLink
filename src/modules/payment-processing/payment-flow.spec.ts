@@ -155,6 +155,15 @@ describe('PaymentFlowService', () => {
       .toBe(createPaymentRequestFingerprint(input({ amount: '100.00' })));
   });
 
+  it('keeps a fingerprint with very long bill input within the database field limit', () => {
+    const fingerprint = createPaymentRequestFingerprint(
+      input({ billInput: { accountReference: 'x'.repeat(10_000) } }),
+    );
+
+    expect(fingerprint.length).toBeLessThanOrEqual(191);
+    expect(fingerprint).toHaveLength(64);
+  });
+
   it('scopes an agent fingerprint to the customer within the database field limit', () => {
     const agentInput = (
       customerId: string,
