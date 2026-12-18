@@ -48,7 +48,10 @@ Reconciliation is not event-driven yet.
   outage cannot slow or break a payment (hard case 5).
 - Good: the API and the worker use the same Docker image and the same code
   base, so there is one build and one pipeline.
-- Cost: the stack now has four runtime containers (app, worker, MySQL, Redis).
+- Cost: the local demo stack has seven long-running containers (app, worker,
+  MySQL, Redis and three biller mocks), plus the one-shot migration and seed
+  services. The Unknown-payment retry runner and Reconciliation worker are not
+  included in Compose.
 - Cost: the worker and the API share one database, so a schema change affects
   both. They are deployed together by the same pipeline.
 - Revisit if: a module needs to scale independently of the API, or a second

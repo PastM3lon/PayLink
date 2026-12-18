@@ -55,7 +55,13 @@ calculation; promotion dates are inclusive in the configured system time zone.
 | `notifications-worker` | Sends SMS and retries failed ones | none |
 | `db` | MySQL 8.4 | 3306 |
 | `redis` | Queue between the API and the worker | 6379 |
+| `electroco-mock` | ElectroCo REST/JSON mock | 4001 |
+| `aquaco-mock` | AquaCo SOAP-style XML mock | 4002 |
+| `topupnet-mock` | TopUpNet async REST/JSON mock | 4003 |
 | `migrate`, `seed` | Run once: create tables and demo data, then exit | none |
+
+The Unknown-payment retry runner and Reconciliation worker are not started by
+the default Compose stack.
 
 ## Tests
 

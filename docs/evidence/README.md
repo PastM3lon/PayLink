@@ -6,7 +6,8 @@ CI/CD documentation.
 ## Wallet hold stress evidence
 
 `wallet-hold-stress-report.json` records a 15-round,
-15-concurrent-holds-per-round MySQL integration stress test from **2026-12-13**.
+15-concurrent-holds-per-round MySQL integration stress test from **2026-12-18**
+(started at 2026-12-18T19:57:29Z).
 It is historical evidence, not a current result. Rerun it against the intended
 live local MySQL test database before citing any numbers in the final report.
 From the repository root in PowerShell, with MySQL running and `DATABASE_URL`
@@ -20,7 +21,7 @@ git diff --check
 The checked-in report records 225 attempts: 15 holds succeeded and 210 returned
 insufficient funds. It records no rejected transactions, lock-wait timeouts, or
 negative balances; each round finished with EGP 400.00 available and EGP 600.00
-held. Treat these figures as results from the 2026-12-13 run until the rerun
+held. Treat these figures as results from the 2026-12-18 run until the rerun
 produces a fresh report.
 
 ## Domain-only coverage (NFR-6)

@@ -48,8 +48,9 @@ team machine that has Docker, because the stack is deployed locally.
 
 1. Tag the running image as `paylink-app:previous` (for rollback; skipped on
    the first deploy).
-2. `docker compose up -d --build` starts MySQL, Redis, migrations, seed, the
-   API and the notifications worker.
+2. `docker compose up -d --build` starts MySQL, Redis, the ElectroCo, AquaCo
+   and TopUpNet mock billers, migrations, seed, the API and the notifications
+   worker. The migrations and seed are one-shot services.
 3. `Scripts/healthcheck.js` calls `GET /health` every 2 seconds for up to
    60 seconds.
 4. If the health check fails, the **rollback** step re-tags
@@ -71,6 +72,9 @@ docker compose up -d --no-build app notifications-worker
 
 ## Known limitations
 
+- Compose starts all three mock billers and configures the app to use them;
+  integration tests exercise mock-backed biller flows. It does not start the
+  Unknown-payment retry runner or a Reconciliation worker.
 
 - The Compose stack does not start the ElectroCo, AquaCo or TopUpNet mock
   servers, the Unknown-payment retry worker, or a Reconciliation worker.

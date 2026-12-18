@@ -1,0 +1,130 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>PayLink Phase 2 Final Report</title>
+<style>
+@page { size: A4; margin: 18mm 16mm 18mm 16mm; }
+body { font-family: Arial, Helvetica, sans-serif; font-size: 10.5pt; line-height: 1.4; color: #111; margin: 0; }
+h1 { font-size: 20pt; margin: 0 0 8px 0; color: #1a3a5c; }
+h2 { font-size: 13pt; margin: 18px 0 6px 0; color: #1a3a5c; border-bottom: 1px solid #ccc; padding-bottom: 2px; }
+h3 { font-size: 11pt; margin: 10px 0 4px 0; color: #1a3a5c; }
+p { margin: 4px 0; }
+ul { margin: 4px 0 6px 18px; padding: 0; }
+li { margin: 2px 0; }
+table { border-collapse: collapse; width: 100%; margin: 6px 0 10px 0; font-size: 9.5pt; }
+th, td { border: 1px solid #999; padding: 4px 5px; vertical-align: top; text-align: left; }
+th { background: #eef3f8; }
+code { font-family: Consolas, monospace; font-size: 9pt; background: #f5f5f5; padding: 0 2px; }
+strong { color: #111; }
+</style></head><body>
+<h1>PayLink Phase 2 Final Report</h1>
+<p><strong>Project:</strong> PayLink (bill-payment and wallet backend)</p>
+<p><strong>Repository:</strong> <code>PastM3lon/PayLink</code> (local workspace: <code>C:\Users\omara\Vs Projects\PayLink</code>)</p>
+<p><strong>Date:</strong> 2026-12-18</p>
+<p><strong>Scope:</strong> Phase 2 final submission report (max 15 pages). Grounded in repository evidence; unmeasured targets are labeled explicitly.</p>
+<h2>1. Architecture overview</h2>
+<h3>1.1 System context and goals</h3>
+<p>PayLink is a NestJS/TypeScript backend (Prisma + MySQL, Redis/BullMQ) for wallet-funded utility payments. The architecture prioritizes money correctness (NFR-1: no double charges, no negative balances), idempotent/race-safe operations, auditable money movement, and isolation of side effects from the payment path.</p>
+<h3>1.2 Style and runtime shape (ADR-001)</h3>
+<p>Selected style: <strong>modular monolith + separate worker for asynchronous modules</strong> (<code>docs/adr/0001-architecture-style.md</code>).</p>
+<ul>
+<li><strong>Modular monolith (one NestJS app):</strong> Accounts &amp; Wallet, Biller Catalog, Payment Processing, Biller Integration, Fees &amp; Commissions, Fraud Checks, plus Configuration/Audit cross-cutting services.</li>
+<li><strong>Separate worker:</strong> Notifications delivery/retries run in <code>notifications-worker</code>, fed by Redis/BullMQ. The API enqueues; it does not wait for SMS delivery.</li>
+<li><strong>Planned/partial:</strong> Reconciliation is intended to follow the same worker/event pattern. Repo evidence shows comparison/service logic and tests (<code>src/modules/reconciliation/</code>), but not a complete queue-consumer/upload event-driven flow.</li>
+<li><strong>Runtime (docker-compose):</strong> seven long-running services: <code>app</code> (REST API, :3000), <code>notifications-worker</code>, <code>db</code> (MySQL 8.4), <code>redis</code> (Redis 7), and ElectroCo, AquaCo, and TopUpNet mock billers. <code>migrate</code> and <code>seed</code> are one-shot services. The Unknown-payment retry runner and Reconciliation worker are not started by Compose.</li>
+</ul>
+<h3>1.3 Module boundaries and communication (ADR-002)</h3>
+<ul>
+<li><strong>Money path (synchronous, transactional):</strong> Payment Processing coordinates fraud checks, wallet hold/confirm/release, and biller calls through a <code>BillerGateway</code> interface. Money movements are recorded as ledger entries and audited in the same DB transaction boundary (<code>AuditLog.record(entry, tx?)</code>), supporting NFR-5 (“no money movement without audit record”).</li>
+<li><strong>Side effects (Observer/events):</strong> Payment Processing publishes <code>PaymentCompleted</code>, <code>PaymentFailed</code>, or <code>PaymentRejected</code> via <code>src/shared/payment-event-publisher.ts</code>. Observers are non-blocking and isolated from payments. <code>Unknown</code> outcomes do not publish a customer notification event until resolved.</li>
+<li><strong>Async durability (broker):</strong> Notification observer enqueues a BullMQ job in Redis (<code>REDIS_URL</code>); worker performs delivery attempts. Without Redis, an in-process fallback exists for small/local setups.</li>
+<li><strong>Biller integration:</strong> Provider protocols are isolated behind adapters (ElectroCo REST/JSON, AquaCo SOAP-style XML, TopUpNet async REST/JSON callback) selected by factory; Payment Processing depends on the stable gateway/adapter contract.</li>
+</ul>
+<h3>1.4 Data ownership (ADR-003)</h3>
+<p>One MySQL database, 22 Prisma models / 3 migrations, with table ownership by module convention (review-enforced):</p>
+<table><thead><tr><th>Module</th><th>Tables</th></tr></thead><tbody>
+<tr><td>Accounts &amp; Wallet</td><td><code>account</code>, <code>wallet</code>, <code>ledger_entry</code>, <code>hold</code>, <code>top_up</code></td></tr>
+<tr><td>Biller Catalog</td><td><code>biller</code>, <code>biller_service</code></td></tr>
+<tr><td>Fees/Config</td><td><code>promotion</code> (+ <code>configuration_setting</code>)</td></tr>
+<tr><td>Payment Processing</td><td><code>inquiry</code>, <code>payment</code>, <code>payment_transition</code>, <code>idempotency_record</code></td></tr>
+<tr><td>Biller Integration</td><td><code>biller_callback</code>, <code>biller_event</code>, <code>biller_response_log</code></td></tr>
+<tr><td>Notifications</td><td><code>notification</code>, <code>notification_attempt</code></td></tr>
+<tr><td>Reconciliation</td><td><code>settlement_file</code>, <code>settlement_line</code>, <code>reconciliation_difference</code></td></tr>
+<tr><td>Cross-cutting</td><td><code>audit_record</code>, <code>configuration_setting</code></td></tr>
+</tbody></table>
+<p>Allowed cross-module write: audit records written by the audit log inside the caller’s transaction. Foreign keys cross module boundaries for consistency (a documented compromise).</p>
+<h3>1.5 Key design artifacts</h3>
+<ul>
+<li>ADRs: <code>docs/adr/0001-architecture-style.md</code> - <code>docs/adr/0004-message-broker.md</code></li>
+<li>Diagrams: <code>docs/design/architecture_design.puml</code>, <code>class_diagram.puml</code>, <code>ER_diagram.puml</code>, <code>payment_state_diagram.puml</code>, <code>pay_a_bil_sequence_diagram.puml</code>, <code>refund_sequence_diagram.puml</code>, <code>use_case_diagram.puml</code></li>
+<li>Quality/risk analysis: <code>docs/architecture-quality-analysis.md</code></li>
+</ul>
+<h2>2. Pattern catalogue</h2>
+<p>Evidence is mapped in <code>docs/pattern-catalogue.md</code> and per-pattern notes. “Implemented” means code is present in this checkout (not a claim that every optional deployment path is complete).</p>
+<table><thead><tr><th>Required pattern</th><th>Owner</th><th>Implementation (evidence)</th><th>Why used</th><th>Trade-off / note</th></tr></thead><tbody>
+<tr><td>Chain of Responsibility</td><td>A</td><td><code>src/modules/fraud/fraud-chain.ts</code>, <code>src/modules/fraud/fraud.module.ts</code>, <code>src/modules/fraud/rules/*</code> (blocked-account, amount-range, daily-limit, velocity); note: <code>docs/fraud-chain.md</code></td><td>Ordered fraud rules, same tx, stop on first failure; keeps rules composable/testable.</td><td>Original stub was fail-open. Daily totals use Cairo bounds and Decimal; rule order/tx propagation covered by tests.</td></tr>
+<tr><td>State</td><td>B</td><td><code>src/modules/payment-processing/payment-state-machine.ts</code> (+ <code>payment-state-machine.spec.ts</code>); note: <code>docs/patterns/state-pattern-note.md</code></td><td>Explicit payment lifecycle (US-11); invalid actions refused without mutation.</td><td>Pure machine (no DB/wallet side effects). Spec covers 8 states x 7 actions = 56 combinations (9 allowed, 47 refused).</td></tr>
+<tr><td>Strategy</td><td>B</td><td><code>src/modules/fees/fee-strategy.ts</code>, <code>fee-calculator.ts</code>, <code>configuration-fee-configuration.ts</code>; note: <code>docs/patterns/strategy-pattern-note.md</code></td><td>Fee formulas vary (fixed/percentage/tiered) with Decimal half-up rounding and inclusive Africa/Cairo promo dates.</td><td>Initial values were hard-coded/module-wired; moved to config/DB-managed config (US-24). Strategy selection is a small closed switch.</td></tr>
+<tr><td>Adapter</td><td>C</td><td><code>src/modules/biller-integration/biller-adapter.interface.ts</code>, <code>electroco.adapter.ts</code>, <code>aquaco.adapter.ts</code>, <code>topupnet.adapter.ts</code>, <code>biller-adapter.factory.ts</code>, <code>biller-integration.service.ts</code>; catalogue: <code>docs/pattern-catalogue.md</code></td><td>Normalizes provider-specific protocols behind one interface; isolates ElectroCo/AquaCo/TopUpNet differences.</td><td>New protocol may require enum/migration; “adapter-only” holds when existing protocol/config model fits.</td></tr>
+<tr><td>Observer</td><td>D</td><td><code>src/shared/payment-event-publisher.ts</code>, <code>src/shared/payment-events.ts</code>; observers in <code>src/modules/notifications/*</code>; note: <code>docs/patterns/observer-pattern-note.md</code></td><td>Decouples payment completion/failure from notifications; SMS failures must not break payments (hard case #5).</td><td>In-memory publish can lose events on crash (dual-write risk); at-least-once delivery can duplicate SMS in rare crashes. Redis queue mitigates durability.</td></tr>
+</tbody></table>
+<p><strong>Supporting (not counted as the 5th):</strong> Factory (<code>BillerAdapterFactory</code>) supports Adapter selection. Command pattern is not evidenced as an implemented required pattern in the catalogue.</p>
+<h2>3. Test and coverage results</h2>
+<h3>3.1 Test inventory (repository evidence)</h3>
+<ul>
+<li>Jest configured in <code>package.json</code> (<code>npm test</code>, <code>npm run test:coverage:domain</code>, <code>--runInBand</code> for DB-shared integration tests).</li>
+<li>*<em>73 <code></em>.spec.ts</code> files total<strong> (including </strong>21 <code><em>.int.spec.ts</code></em>* integration tests) under <code>src/</code>.</li>
+<li>Integration tests require MySQL (<code>DATABASE_URL</code>) and Redis for broker tests; run serially (<code>--runInBand</code>).</li>
+</ul>
+<h3>3.2 Hard-case / key scenario evidence</h3>
+<table><thead><tr><th>Case</th><th>Evidence (test/code)</th><th>Status (repo evidence)</th></tr></thead><tbody>
+<tr><td>#1 Duplicate/idempotent request</td><td>Payment/top-up idempotency handling (<code>src/modules/payment-processing/payment-flow.spec.ts</code>, accounts-wallet top-up idempotency tests)</td><td>Implemented/tested in unit+flow specs (named by idempotency behavior).</td></tr>
+<tr><td>#2 ElectroCo timeout -&gt; <code>Unknown</code>, hold kept</td><td><code>src/modules/biller-integration/biller-hardcases-2-3.int.spec.ts</code></td><td>Named integration test present.</td></tr>
+<tr><td>#3 AquaCo refusal -&gt; <code>Failed</code>/<code>Refunded</code>, full hold released</td><td><code>src/modules/biller-integration/biller-hardcases-2-3.int.spec.ts</code></td><td>Named integration test present.</td></tr>
+<tr><td>#4 Concurrent holds, no overdraft</td><td><code>src/modules/accounts-wallet/wallet.hold-stress.int.spec.ts</code>, <code>docs/evidence/wallet-hold-stress-report.json</code></td><td>Named stress test + JSON evidence present.</td></tr>
+<tr><td>#5 SMS provider down</td><td><code>src/modules/notifications/notifications.module.spec.ts</code>, <code>notifications.int.spec.ts</code>, <code>notification.service.spec.ts</code>, <code>broker/notification-broker.int.spec.ts</code></td><td>Named tests present (in-process and Redis broker paths).</td></tr>
+<tr><td>#6 TopUpNet duplicate callback</td><td><code>src/modules/biller-integration/topupnet-hardcase6.int.spec.ts</code></td><td>Named integration test present.</td></tr>
+<tr><td>#7 Reconciliation mismatch (file paid, PayLink failed)</td><td><code>src/modules/reconciliation/settlement-comparison.spec.ts</code>, <code>reconciliation.service.spec.ts</code></td><td>Named tests present.</td></tr>
+<tr><td>#8 New biller with adapter/config only</td><td><code>src/modules/biller-integration/hardcase8-new-biller.spec.ts</code></td><td>Named test present.</td></tr>
+</tbody></table>
+<h3>3.3 Recorded execution evidence</h3>
+<ul>
+<li><strong>Domain coverage (configured scope, recorded):</strong> <code>docs/evidence/domain-coverage/coverage-summary.json</code> reports <strong>86.6% lines (291/336)</strong>, 83.6% statements (306/366), 97.72% functions (43/44), 67.75% branches (248/366). Scope is limited to <code>wallet.service.ts</code>, fraud rules + <code>daily-total.query.ts</code>, <code>src/modules/fees/*<em>/</em>.ts</code>, payment <code><em>state-machine</em>.ts</code>, and <code>src/modules/reconciliation/*<em>/</em>.ts</code> (Jest config). Jest global line threshold is 71% for this scope.</li>
+<li><strong>Coverage caveat:</strong> <code>docs/evidence/README.md</code> notes this summary predates the current collection scope and CI currently uploads <code>docs/evidence/domain-coverage-baseline</code> (older scope: 86.74% lines, 301/347). Treat percentages as recorded evidence, not a fresh current-scope run unless rerun.</li>
+<li><strong>Wallet hold stress (historical; rerun before citation):</strong> <code>docs/evidence/wallet-hold-stress-report.json</code> (2026-12-18T19:57:29Z, MySQL, 15 rounds x 15 concurrent 600 EGP holds on 1000 EGP balance): 225 attempts, 15 winners, 210 insufficient funds, 0 rejected transactions, 0 lock-wait timeouts, 0 negative balances; each round ended available 400.00 / held 600.00. Rerun against live local MySQL before citing these figures: <code>npx jest --runInBand src/modules/accounts-wallet/wallet.hold-stress.int.spec.ts</code>, then <code>git diff --check</code>.</li>
+<li><strong>Not measured:</strong> NFR-2 load target (100 payments/sec for 1 minute) is not measured in repo evidence; <code>docs/architecture-quality-analysis.md</code> documents the constraint/risk but does not claim pass.</li>
+</ul>
+<h2>4. Pipeline description</h2>
+<p><strong>Source:</strong> <code>.github/workflows/ci.yml</code>, <code>docs/pipeline.md</code>.</p>
+<h3>4.1 CI (<code>build-lint-test</code>, GitHub-hosted, push + PR)</h3>
+<p>Services: MySQL 8.4 and Redis 7 (health-checked). Env: <code>DATABASE_URL</code> for MySQL service.</p>
+<p>Steps: checkout -&gt; Node 24 setup (npm cache) -&gt; <code>npm ci</code> -&gt; <code>npx prisma migrate deploy</code> -&gt; <code>npm run lint</code> -&gt; <code>npm run build</code> (Prisma generate + TS build) -&gt; <code>npm test -- --runInBand</code> -&gt; <code>npm run test:coverage:domain</code> -&gt; upload coverage artifact (<code>domain-coverage</code>, path currently <code>docs/evidence/domain-coverage-baseline</code>) -&gt; <code>docker build -t paylink:${{ github.sha }}</code>.</p>
+<h3>4.2 CD (<code>deploy</code>, self-hosted, main push only, after CI green)</h3>
+<p>Runs on a team machine with Docker.</p>
+<p>Steps: checkout -&gt; tag running <code>paylink-app:latest</code> as <code>paylink-app:previous</code> (first deploy tolerated) -&gt; <code>docker compose up -d --build</code> (MySQL, Redis, three biller mocks, migrate, seed, app, worker) -&gt; <code>node Scripts/healthcheck.js</code> (<code>GET /health</code> every 2s, up to 60s) -&gt; on failure rollback by retagging previous and restarting <code>app notifications-worker</code> without rebuild.</p>
+<p>Rollback limitation: DB migrations are not rolled back.</p>
+<h3>4.3 Operational notes</h3>
+<ul>
+<li>No seed step in CI; integration tests create needed config.</li>
+<li>Domain coverage artifact path is misaligned with generated output (documented in pipeline/evidence notes).</li>
+<li>Manual rollback command is documented in <code>docs/pipeline.md</code>.</li>
+</ul>
+<h2>5. Lessons about AI (with prompt-log numbers)</h2>
+<p><strong>Source:</strong> <code>docs/prompt-log.md</code> (HTML table). Counted from the log: <strong>28 dated rows</strong>, <strong>35 verdict entries</strong> = <strong>26 Accepted, 8 Fixed, 1 Rejected</strong>. Authors (dated rows): Omar AbdulAziz 18, Gamal Emad 6, Menna Usama 2, Not provided 1, PayLink Phase 2: Member C 1. Stages (dated rows): Requirements 7, Design 12, Prism Schema 5, Architecture (broker) 1, Documentation (ADRs) 1, Fees configuration/module move/pattern catalogue 1, US-14/US-13/ElectroCo v2 session 1.</p>
+<h3>5.1 Where AI helped</h3>
+<ul>
+<li><strong>Requirements acceleration (7 rows):</strong> AI produced FR/NFR forms and drafted US-01..US-08 with hard-case/business-rule mapping; follow-ups fixed ambiguities (duplicate-email rule, 7-day verification, no top-up limit, idempotency key required, inquiry timeout/biller constraints). This reduced blank-page time and surfaced gaps early.</li>
+<li><strong>Design/architecture drafting (12 design + 2 architecture/doc rows):</strong> AI helped generate PlantUML/class/state/sequence drafts, ADR drafts, and broker comparison. The Redis+BullMQ decision was accepted after an explicit comparison (delayed retries, restart durability, simpler local ops than RabbitMQ for project constraints).</li>
+<li><strong>Implementation scaffolding:</strong> Constrained prompts produced useful implementations: State (8 states x 7 actions, pure machine; 59 targeted tests reported passing in the pattern note), Strategy (Decimal half-up, no floats, config interface), Observer (subscribe/publish, non-blocking, failing observer isolation).</li>
+<li><strong>Documentation support:</strong> AI assisted in consolidating pattern notes, ADRs, and evidence maps for traceability.</li>
+</ul>
+<h3>5.2 Where AI failed or needed correction</h3>
+<ul>
+<li><strong>Ambiguity/overlap error (1 Rejected):</strong> A requirements fix was rejected because new acceptance criteria overlapped future functional requirements. Lesson: local prompt satisfaction can break global spec consistency; human review against the full requirements is required.</li>
+<li><strong>Incorrect/unsafe assumptions fixed (8 Fixed):</strong> Examples include fixing newly introduced ambiguities, correcting ADR-003 table-count claim after schema check, and moving fee values from hard-coded/module wiring into config/DB-managed settings after the critique “did u hard code the values of our fees?”. Lesson: AI drafts often hide coupling or stale assumptions.</li>
+<li><strong>Technical/environment mismatch:</strong> State-pattern work hit a stale Prisma client/type diagnostic (<code>PaymentState</code> not exported) resolved by regenerating/restarting TS server, not redesign. Lesson: AI diagnosis must be validated against tooling state.</li>
+<li><strong>Design-risk omissions (Observer):</strong> The observer answer met immediate tests but had real risks: in-memory event loss, log-only failure handling, no backpressure. Critique led to ADR-004 (Redis queue). Lesson: passing unit tests is insufficient for reliability claims.</li>
+<li><strong>Evidence hygiene drift:</strong> Some notes are summary-only (no pre-Adapter prompt/snippet; some “before” code illustrative). Coverage artifact path/scope drift was documented. Lesson: AI-assisted speed can outpace evidence bookkeeping.</li>
+</ul>
+<h3>5.3 Net lesson</h3>
+<p>AI was most effective when prompts were constrained by repo artifacts (requirements, diagrams, schema, tests) and outputs were verified by tests/review. The log shows strong acceptance (26/35) but also real correction work (8/35 fixed, 1/35 rejected): AI is a productivity multiplier, not an authority. Money-path and reliability claims still require executable evidence (tests, stress runs, CI logs) and explicit caveat labeling.</p>
+</body></html>
