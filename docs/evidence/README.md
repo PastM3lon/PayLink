@@ -1,4 +1,9 @@
-# Wallet hold stress evidence
+# Evidence Index
+
+This folder stores verification outputs referenced by the final report and
+CI/CD documentation.
+
+## Wallet hold stress evidence
 
 `wallet-hold-stress-report.json` records a 15-round,
 15-concurrent-holds-per-round MySQL integration stress test from **2026-12-13**.
@@ -38,12 +43,14 @@ result. Jest enforces a 71% global line threshold for the selected files;
 passing this command does not prove 70% coverage across all domain logic.
 
 The older `domain-coverage-baseline/coverage-summary.json` records 301 of 347
-lines covered (86.74%) for a different scope. The CI workflow currently
-uploads that baseline directory rather than the generated report. Until the
-upload path is corrected and a fresh summary is captured, neither checked-in
-percentage should be reported as current coverage.
+lines covered (86.74%) for an earlier scope; keep it for historical reference
+only and do not cite it as current CI coverage. CI uploads
+`docs/evidence/domain-coverage` as the `domain-coverage` artifact, so
+regenerate the summary after the latest run before citing any percentage as
+current.
 
-## Monday-morning handoff
+
+## Handoff and migration notes (historical)
 
 - **B:** All audit producers use `AuditLog.record(entry, tx?)`; pass the payer
   as `ownerAccountId` when the subject cannot resolve it automatically.
@@ -51,9 +58,9 @@ percentage should be reported as current coverage.
   The new audit ownership column is nullable and indexed; keep owner assignment
   explicit for system-written records.
 - **D:** Use the `AuditLog` public API only (`record`, `listAll`,
-  `listForOwner`). Review the owner-column migration and keep the coverage path
-  list synchronized with CI. Configuration updates audit old/new values and
-  invalidate the cache after commit.
+  `listForOwner`). Keep the audit ownership migration and the CI coverage artifact
+  path (`docs/evidence/domain-coverage`) synchronized. Configuration updates
+  audit old/new values and invalidate the cache after commit.
 - The migration was applied to the configured MySQL database. Empty-database
-  execution could not be verified because the configured MySQL user lacks
+  execution could not be verified because the configured MySQL user lacked
   permission to create a disposable database.

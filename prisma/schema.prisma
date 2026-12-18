@@ -123,6 +123,7 @@ enum ReconciliationDifferenceType {
   MISSING_IN_FILE
   UNKNOWN_IN_PAYLINK
   AMOUNT_MISMATCH
+  UNKNOWN_REFERENCE_IN_FILE
 
   @@map("reconciliation_difference_type")
 }

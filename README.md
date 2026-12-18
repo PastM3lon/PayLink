@@ -47,7 +47,6 @@ Fee rules are read from the `fee.*` configuration settings, and promotions are
 read from the Promotion table. Configuration updates apply to the next fee
 calculation; promotion dates are inclusive in the configured system time zone.
 
-
 ## What starts
 
 | Container | Role | Port |
@@ -72,7 +71,6 @@ npm test -- --runInBand
 Always use `--runInBand`: the tests share one database, and running them in
 parallel causes MySQL deadlocks that are not real failures.
 
-
 ## Run checks locally
 
 Prerequisite: Node.js 24.
@@ -86,16 +84,17 @@ npm test
 
 ## Pipeline
 
-`.github/workflows/ci.yml` runs lint, build, tests, coverage and a Docker build
-on every push, and deploys to a self-hosted runner on `main` with a health check
-and rollback. See `docs/pipeline.md`.
+`.github/workflows/ci.yml` runs lint, build, tests, coverage (uploaded as the
+`domain-coverage` artifact), and a Docker build on every push, and deploys to a
+self-hosted runner on `main` with a health check and rollback. See
+`docs/pipeline.md`.
 
 ## Layout
 
 - `src/` application code (NestJS modules)
-- `prisma/` Prisma schema and `migrations/` (tables are added in Phase 2)
-- `docs/` requirements, design, prompt log
-- `.github/workflows/ci.yml` pipeline: install, lint, build, test on every push
+- `prisma/` Prisma schema, migrations, and seed script
+- `docs/` requirements, design, ADRs, evidence, and prompt log
+- `.github/workflows/ci.yml` CI/CD pipeline
 
 ## Documentation
 
@@ -103,6 +102,8 @@ and rollback. See `docs/pipeline.md`.
 - Design diagrams: `docs/design/`
 - Architecture decisions: `docs/adr/`
 - Quality analysis: `docs/architecture-quality-analysis.md`
+- Pipeline: `docs/pipeline.md`
+- Evidence: `docs/evidence/README.md`
 - Prompt log (AI use): `docs/prompt-log.md`
 
 ## Troubleshooting

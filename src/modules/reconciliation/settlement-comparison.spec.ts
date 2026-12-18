@@ -3,7 +3,10 @@ import type {
   PayLinkPaymentRecord,
   SettlementLineInput,
 } from './reconciliation.types';
-import { compareSettlement } from './settlement-comparison';
+import {
+  compareSettlement,
+  planUnknownResolutions,
+} from './settlement-comparison';
 
 const paid = (reference: string, amount: string): SettlementLineInput => ({
   paymentReference: reference,
@@ -48,7 +51,7 @@ describe('compareSettlement (US-26)', () => {
       paymentReference: 'REF-7',
       paylinkState: 'FAILED',
     });
-    expect(differences[0].paylinkAmount.toFixed(2)).toBe('350.00');
+    expect(differences[0].paylinkAmount?.toFixed(2)).toBe('350.00');
     expect(differences[0].fileAmount?.toFixed(2)).toBe('350.00');
   });
 
@@ -63,13 +66,56 @@ describe('compareSettlement (US-26)', () => {
     ]);
   });
 
-  it('flags a payment PayLink still has as Unknown but the file lists as paid', () => {
+  it('does not flag an Unknown payment the file lists as paid with the same amount (it is settled instead)', () => {
     const differences = compareSettlement(
       [paid('REF-4', '60.00')],
       [payment('REF-4', '60.00', 'UNKNOWN')],
     );
 
-    expect(differences.map((d) => d.type)).toEqual(['UNKNOWN_IN_PAYLINK']);
+    expect(differences).toEqual([]);
+  });
+
+  it('AC-12: flags an Unknown payment the file lists with a different amount', () => {
+    const differences = compareSettlement(
+      [paid('REF-4', '300.00')],
+      [payment('REF-4', '350.00', 'UNKNOWN')],
+    );
+
+    expect(differences.map((d) => d.type)).toEqual(['AMOUNT_MISMATCH']);
+  });
+
+  it('AC-5: flags a paid reference PayLink has no payment for, without a payment id', () => {
+    const differences = compareSettlement(
+      [paid('REF-X', '75.00')],
+      [payment('REF-1', '10.00', 'COMPLETED')],
+    );
+
+    expect(differences).toHaveLength(2);
+    expect(differences[0]).toMatchObject({
+      type: 'UNKNOWN_REFERENCE_IN_FILE',
+      paymentReference: 'REF-X',
+    });
+    expect(differences[0].paymentId).toBeUndefined();
+    expect(differences[0].paylinkAmount).toBeUndefined();
+    expect(differences[0].fileAmount?.toFixed(2)).toBe('75.00');
+  });
+
+  it('AC-5: ignores an unknown reference the file does not mark as paid', () => {
+    const differences = compareSettlement(
+      [{ ...paid('REF-X', '75.00'), status: 'FAILED' }],
+      [],
+    );
+
+    expect(differences).toEqual([]);
+  });
+
+  it('reports a duplicated unknown reference once', () => {
+    const differences = compareSettlement(
+      [paid('REF-X', '75.00'), paid('REF-X', '75.00')],
+      [],
+    );
+
+    expect(differences).toHaveLength(1);
   });
 
   it('flags a completed payment that is missing from the file', () => {
@@ -104,7 +150,7 @@ describe('compareSettlement (US-26)', () => {
 
     expect(differences).toHaveLength(1);
     expect(differences[0].type).toBe('AMOUNT_MISMATCH');
-    expect(differences[0].paylinkAmount.toFixed(2)).toBe('352.50');
+    expect(differences[0].paylinkAmount?.toFixed(2)).toBe('352.50');
     expect(differences[0].fileAmount?.toFixed(2)).toBe('350.00');
   });
 
@@ -115,5 +161,75 @@ describe('compareSettlement (US-26)', () => {
     );
 
     expect(differences).toEqual([]);
+  });
+});
+
+describe('planUnknownResolutions (US-26 AC-3, AC-4, AC-12)', () => {
+  const unknown = (
+    reference: string,
+    amount: string,
+    statusQueriesExhausted: boolean,
+  ): PayLinkPaymentRecord => ({
+    ...payment(reference, amount, 'UNKNOWN'),
+    statusQueriesExhausted,
+  });
+
+  it('AC-3: completes an Unknown payment the file lists as paid with the same amount', () => {
+    const plan = planUnknownResolutions(
+      [paid('REF-1', '352.50')],
+      [unknown('REF-1', '352.50', true)],
+    );
+
+    expect(plan.complete.map((p) => p.reference)).toEqual(['REF-1']);
+    expect(plan.refund).toEqual([]);
+  });
+
+  it('AC-3: completes even if the status queries are not all done (the biller confirmed)', () => {
+    const plan = planUnknownResolutions(
+      [paid('REF-1', '352.50')],
+      [unknown('REF-1', '352.50', false)],
+    );
+
+    expect(plan.complete).toHaveLength(1);
+  });
+
+  it('AC-4: refunds an Unknown payment the file does not list, once all queries are done', () => {
+    const plan = planUnknownResolutions([], [unknown('REF-2', '352.50', true)]);
+
+    expect(plan.refund.map((p) => p.reference)).toEqual(['REF-2']);
+    expect(plan.complete).toEqual([]);
+  });
+
+  it('AC-4: treats a line that is not PAID as not received', () => {
+    const plan = planUnknownResolutions(
+      [{ ...paid('REF-2', '352.50'), status: 'FAILED' }],
+      [unknown('REF-2', '352.50', true)],
+    );
+
+    expect(plan.refund).toHaveLength(1);
+  });
+
+  it('never refunds while status queries are still pending', () => {
+    const plan = planUnknownResolutions([], [unknown('REF-2', '352.50', false)]);
+
+    expect(plan).toEqual({ complete: [], refund: [] });
+  });
+
+  it('AC-12: leaves an Unknown payment alone when the file amount differs', () => {
+    const plan = planUnknownResolutions(
+      [paid('REF-3', '300.00')],
+      [unknown('REF-3', '350.00', true)],
+    );
+
+    expect(plan).toEqual({ complete: [], refund: [] });
+  });
+
+  it('ignores payments that are not Unknown', () => {
+    const plan = planUnknownResolutions(
+      [],
+      [{ ...payment('REF-4', '10.00', 'COMPLETED'), statusQueriesExhausted: true }],
+    );
+
+    expect(plan).toEqual({ complete: [], refund: [] });
   });
 });
