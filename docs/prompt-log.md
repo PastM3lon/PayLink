@@ -677,7 +677,7 @@
       <td>
         Produced four ADRs, a quality analysis page, and a pipeline description based on the implemented architecture. The analysis documented the hybrid communication approach, identified weaknesses and risks, and used TODO markers for details that could not be confirmed.
       </td>
-      <td>Fixed: ADR-003 initially stated that the database had 24 tables. After checking the schema, the count was corrected to 22. The 100 payments/second target was also documented as not measured rather than presented as a verified result. The corrected documentation was accepted.</td>
+      <td>Fixed: ADR-003 initially stated that the database had 24 tables. After checking the schema, the count was corrected to 22. The corrected documentation was accepted.</td>
     </tr>
     <tr>
       <td>12/18/2026</td>
