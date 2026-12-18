@@ -1,33 +1,32 @@
 import { Module } from '@nestjs/common';
 import { ConfigurationModule } from '../configuration';
-import { PaymentProcessingModule } from '../payment-processing';
 import { PrismaModule } from '../../prisma/prisma.module';
+import { BILLER_GATEWAY } from '../payment-processing/biller-gateway';
 import { AquaCoAdapter } from './aquaco.adapter';
 import { BillerAdapterFactory } from './biller-adapter.factory';
+import { BillerGatewayAdapter } from './biller-gateway.adapter';
 import { BillerIntegration } from './biller-integration.service';
 import { ElectroCoAdapter } from './electroco.adapter';
 import { TopUpNetAdapter } from './topupnet.adapter';
-import { TopUpNetCallbackController } from './topupnet-callback.controller';
-import { TopUpNetCallbackService } from './topupnet-callback.service';
 
 @Module({
-  imports: [ConfigurationModule, PaymentProcessingModule, PrismaModule],
+  imports: [ConfigurationModule, PrismaModule],
   providers: [
     ElectroCoAdapter,
     AquaCoAdapter,
     TopUpNetAdapter,
     BillerAdapterFactory,
     BillerIntegration,
-    TopUpNetCallbackService,
+    BillerGatewayAdapter,
+    { provide: BILLER_GATEWAY, useExisting: BillerGatewayAdapter },
   ],
-  controllers: [TopUpNetCallbackController],
   exports: [
     ElectroCoAdapter,
     AquaCoAdapter,
     TopUpNetAdapter,
     BillerAdapterFactory,
     BillerIntegration,
-    TopUpNetCallbackService,
+    BILLER_GATEWAY,
   ],
 })
 export class BillerIntegrationModule {}

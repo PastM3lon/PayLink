@@ -10,13 +10,11 @@ import { PaymentFlowService } from './payment-flow.service';
 import { PaymentController } from './payment.controller';
 import { AgentPaymentController } from './agent-payment.controller';
 import { CommissionPolicy } from './commission-policy';
-import {
-  BILLER_GATEWAY,
-  FakeBillerGateway,
-} from './biller-gateway';
+import { BillerIntegrationModule } from '../biller-integration/biller-integration.module';
 
 @Module({
   imports: [
+    BillerIntegrationModule,
     AccountsWalletModule,
     FraudModule,
     PrismaModule,
@@ -29,8 +27,6 @@ import {
     PaymentFraudHoldService,
     CommissionPolicy,
     PaymentFlowService,
-    FakeBillerGateway,
-    { provide: BILLER_GATEWAY, useExisting: FakeBillerGateway },
   ],
   exports: [PaymentFraudHoldService, PaymentFlowService],
 })
