@@ -9,9 +9,9 @@ change.
   `record`, `listAll`, and `listForOwner`, and exposes no update/delete method.
 - Producers write through `AuditLog.record`, passing the caller's transaction
   so audit entries commit or roll back with the associated action.
-- This establishes append-only behavior at the application API boundary. There
-  is no database trigger or privilege boundary preventing direct SQL/Prisma
-  mutation, so this is not database-enforced immutability.
+- This establishes append-only behavior at the **application API boundary**.
+  It is not database-level immutability: there is no database trigger or
+  privilege boundary preventing direct SQL/Prisma mutation.
 
 ## Owner scoping
 
@@ -36,10 +36,16 @@ evidence covers:
 These tests verify audit records alongside the corresponding ledger changes,
 including transaction rollback and duplicate-request cases. `account-state`
 block/unblock, velocity blocks, and configuration changes are separately
-audited, but are outside the NFR-5 money-movement metric. Payment processing is
-unfinished, so this evidence does not establish audit coverage for every
-payment outcome or refund. The top-up suite's explicit audit assertion is for
-card top-ups; its agent-cash case verifies ledger/accounting behavior.
+audited, but are outside the NFR-5 money-movement metric. Payment orchestration
+and a biller gateway adapter now exist; this map still does not establish
+end-to-end audit coverage for every payment outcome or refund. The top-up
+suite's explicit audit assertion is for card top-ups; its agent-cash case
+verifies ledger/accounting behavior.
+
+The wallet hold stress report in this evidence directory is from 2026-12-13.
+Rerun it against live local MySQL with `--runInBand` before citing its results
+in the final report; see [README.md](./README.md) for the exact PowerShell
+commands.
 
 Run the mapped audit-related tests serially against the configured MySQL
 database with:
