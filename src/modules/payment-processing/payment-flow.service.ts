@@ -577,6 +577,101 @@ export class PaymentFlowService {
     this.publishCompleted(payment, now);
   }
 
+  async failAndRefundByReference(
+    paymentReference: string,
+    reason: string,
+    now: Date,
+  ): Promise<void> {
+    const payment = await this.prisma.payment.findUnique({
+      where: { reference: paymentReference },
+    });
+    if (!payment) {
+      throw new DomainError(
+        'PAYMENT_NOT_FOUND',
+        'Payment was not found',
+        HttpStatus.NOT_FOUND,
+        { paymentReference },
+      );
+    }
+    const hold = await this.prisma.hold.findUnique({
+      where: { paymentId: payment.id },
+    });
+    if (!hold) {
+      throw new DomainError(
+        'HOLD_NOT_FOUND',
+        'The payment does not have a hold to release',
+        HttpStatus.CONFLICT,
+        { paymentId: payment.id },
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await applyPaymentTransition(
+        tx,
+        payment.id,
+        PaymentState.SENT_TO_BILLER,
+        'fail',
+        now,
+        reason,
+        { failureReason: reason },
+      );
+      await this.wallet.releaseHold(hold.id, tx);
+      await applyPaymentTransition(
+        tx,
+        payment.id,
+        PaymentState.FAILED,
+        'refund',
+        now,
+      );
+    });
+    const updatedPayment = await this.getPaymentById(payment.id);
+    this.publishFailed(updatedPayment, reason, now);
+  }
+
+  async processBillerCallback(
+    paymentReference: string,
+    billerReference: string,
+    status: 'COMPLETED' | 'FAILED',
+    reason: string,
+    now: Date,
+  ): Promise<{ applied: boolean; paymentState: PaymentState }> {
+    const payment = await this.prisma.payment.findUnique({
+      where: { reference: paymentReference },
+    });
+    if (!payment) {
+      throw new DomainError(
+        'PAYMENT_NOT_FOUND',
+        'Payment was not found',
+        HttpStatus.NOT_FOUND,
+        { paymentReference },
+      );
+    }
+
+    if (payment.state === PaymentState.COMPLETED) {
+      return { applied: false, paymentState: payment.state };
+    }
+    if (payment.state === PaymentState.FAILED || payment.state === PaymentState.REFUNDED || payment.state === PaymentState.REJECTED) {
+      return { applied: false, paymentState: payment.state };
+    }
+    if (payment.state === PaymentState.FUNDS_HELD) {
+      return { applied: false, paymentState: payment.state };
+    }
+    if (payment.state !== PaymentState.SENT_TO_BILLER) {
+      return { applied: false, paymentState: payment.state };
+    }
+
+    if (status === 'COMPLETED') {
+      await this.completePayment(payment.id, now);
+      return { applied: true, paymentState: PaymentState.COMPLETED };
+    }
+
+    if (status === 'FAILED') {
+      await this.failAndRefundByReference(paymentReference, reason, now);
+      return { applied: true, paymentState: PaymentState.REFUNDED };
+    }
+
+    return { applied: false, paymentState: payment.state };
+  }
+
   private async failAndRefund(
     context: CreatedPaymentContext,
     holdId: string,
