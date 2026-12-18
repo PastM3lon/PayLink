@@ -27,9 +27,9 @@ Option 3.
    transaction.** Payment Processing calls Fraud Checks, then the wallet places
    the hold, then the biller is called through the `BillerGateway` interface
    owned by Payment Processing. Biller Integration provides one adapter per
-   biller behind it (Adapter and Factory patterns). At the time of writing the
-   adapters and the mock billers exist, but the payment flow still uses a fake
-   gateway: connecting the two is pending. Each money movement (hold,
+   biller behind it (Adapter and Factory patterns); the gateway is wired to
+   these adapters, and the Compose app is configured to use the three mock
+   billers. Each money movement (hold,
    confirm, release) is written in its own database transaction together with
    its audit record (`AuditLog.record(entry, tx)`), so a money movement never
    exists without its audit record (NFR-5).

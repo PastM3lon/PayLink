@@ -17,7 +17,7 @@
     "mock:topupnet": "node mock-billers/topupnet.js",
     "unknown-retry": "ts-node src/unknown-retry-worker.ts",
     "test": "jest",
-    "test:coverage:domain": "jest --coverage --runInBand --testPathIgnorePatterns=wallet.hold-stress.int.spec.ts"
+    "test:coverage:domain": "jest --coverage --runInBand --testPathIgnorePatterns=\"node_modules|actions-runner|wallet.hold-stress.int.spec.ts\""
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",
@@ -53,6 +53,10 @@
     "testEnvironment": "node",
     "testMatch": [
       "**/src/**/*.spec.ts"
+    ],
+    "testPathIgnorePatterns": [
+      "<rootDir>/node_modules/",
+      "<rootDir>/actions-runner/"
     ],
     "collectCoverageFrom": [
       "src/modules/accounts-wallet/wallet.service.ts",

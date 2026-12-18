@@ -42,7 +42,8 @@ end-to-end audit coverage for every payment outcome or refund. The top-up
 suite's explicit audit assertion is for card top-ups; its agent-cash case
 verifies ledger/accounting behavior.
 
-The wallet hold stress report in this evidence directory is from 2026-12-13.
+The wallet hold stress report in this evidence directory is from 2026-12-18
+(started at 2026-12-18T19:57:29Z).
 Rerun it against live local MySQL with `--runInBand` before citing its results
 in the final report; see [README.md](./README.md) for the exact PowerShell
 commands.

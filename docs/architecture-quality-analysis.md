@@ -29,9 +29,10 @@ billers, with the mock response times of the brief.
 
 - **Biller outage (NFR-3):** each biller has its own adapter, and every call
   has a timeout that aborts the request. In the payment flow a timeout leaves
-  the payment `Unknown` and the money held. One biller failing does not touch
-  the code path of the others. *Not tested end to end:* the adapters exist but
-  the payment flow still uses a fake gateway, and nothing was run under load.
+  the payment `Unknown` and the money held. The payment flow is wired to the
+  biller adapters, and hard-case integration tests exercise ElectroCo and
+  AquaCo mocks. The NFR-3 target—50 requests per second to the available billers
+  during a 30-second ElectroCo outage—has not been tested.
 - **SMS provider outage (hard case 5):** *tested*. The payment completes, 4
   attempts are made, the notification ends `UNDELIVERED`.
 - **API restart:** queued notifications survive, because they live in Redis
@@ -56,8 +57,9 @@ billers, with the mock response times of the brief.
   database enum, which is a migration outside that module. Payment Processing
   depends only on the `BillerGateway` interface. To be demonstrated by the
   change report.
-- **ElectroCo v2:** only the ElectroCo adapter changes (field names, piasters,
-  signing).
+- **ElectroCo v2:** the change is limited to the ElectroCo adapter, its wire
+  contract test, and the ElectroCo mock; no other application module changed.
+  The final report should list those exact files.
 - **New notification channel (push, email):** a new class implementing the
   `ChannelProvider` interface and one registration; templates are in one file.
 - **Changing the broker:** the broker is used in two places, the producer

@@ -1,7 +1,10 @@
 # Deployment comparison: local, virtual machine, managed containers
 
-Date: 2026-12-18. The stack to deploy is four containers from `docker-compose.yml`: the API,
-the notifications worker, MySQL and Redis.
+Date: 2026-12-18. The local demo Compose stack has seven long-running
+containers: the API, notifications worker, MySQL, Redis, and three biller
+mocks. `migrate` and `seed` are one-shot services. The cloud comparison below
+uses the production topology (API, worker, database, and Redis); production
+biller endpoints are external services, not mock containers.
 
 **How the cloud prices were obtained.** On-demand, Linux, US East (N. Virginia), before tax,
 730 hours per month. They come from public pricing pages and third-party guides read in
@@ -12,7 +15,7 @@ on the unit prices listed in the sources.
 
 | | **A. Local** (what we run now) | **B. Virtual machine** (AWS EC2) | **C. Managed containers** (ECS Fargate + RDS + ElastiCache) |
 |---|---|---|---|
-| What runs where | `docker compose` on a team laptop, deployed by a self-hosted runner | The same `docker compose` file on one `t3.large` (2 vCPU, 8 GiB); MySQL and Redis in containers on the same machine | API (2 tasks) and worker (1 task) on Fargate; MySQL on RDS; Redis on ElastiCache |
+| What runs where | `docker compose` on a team laptop, deployed by a self-hosted runner; includes the three mock billers | The same demo Compose stack on one `t3.large` (2 vCPU, 8 GiB), including MySQL, Redis and the mock billers | API (2 tasks) and worker (1 task) on Fargate; MySQL on RDS; Redis on ElastiCache; billers are external |
 | **Cost per month** | No cloud bill. The laptop and its electricity | About **$61** for a `t3.large` (about $30 for a `t3.medium`), plus disk and data transfer | About **$116** (estimate): Fargate about $45, RDS about $59, Redis about $12, plus a load balancer, logs and data transfer (not priced) |
 | **Scaling** | One machine only. Cannot be reached from outside the network. The 100 payments per second target was not measured | Vertical: resize the VM. More API copies need a load balancer, and MySQL on the same machine becomes the limit | Horizontal: add API tasks or worker tasks (the queue lets workers scale on their own). Database scales up, or with read replicas |
 | **Availability** | Down when the laptop sleeps, is off or loses the network | One machine and one zone: a failure takes everything down, including the database | RDS can run a standby in a second zone with automatic failover (priced above); several tasks survive one failing |
