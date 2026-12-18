@@ -93,6 +93,27 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  reconciliation-worker:
+    build: .
+    image: paylink-app:latest
+    command: ["node", "dist/reconciliation-worker.js"]
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-paylink}:${MYSQL_PASSWORD:-paylinkpass}@db:3306/${MYSQL_DATABASE:-paylink}
+      REDIS_URL: redis://redis:6379
+      SETTLEMENT_DIR: /data/settlements
+      RECONCILIATION_POLL_SECONDS: ${RECONCILIATION_POLL_SECONDS:-60}
+      RECONCILIATION_GRACE_MINUTES: ${RECONCILIATION_GRACE_MINUTES:-30}
+    volumes:
+      - ./settlement-files:/data/settlements:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
   integration-test:
     build:
       context: .

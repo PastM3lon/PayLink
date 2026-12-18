@@ -12,6 +12,7 @@ import {
 import { FraudModule } from "./modules/fraud";
 import { PaymentProcessingModule } from "./modules/payment-processing";
 import { NotificationsModule } from "./modules/notifications";
+import { ReconciliationModule } from "./modules/reconciliation";
 import { PaymentEventsModule } from "./shared/payment-events.module";
 import { DomainExceptionFilter } from "./shared/domain-exception.filter";
 import { AccountContext } from "./shared/auth/account-context.guard";
@@ -28,6 +29,7 @@ import { AccountContext } from "./shared/auth/account-context.guard";
     PaymentEventsModule,
     NotificationsModule,
     FeesModule,
+    ReconciliationModule,
   ],
   controllers: [HealthController],
   providers: [
