@@ -37,8 +37,10 @@ Option 3.
 - **Reconciliation** is planned to follow the same pattern: the settlement
   file arrives as an event and a worker compares it with PayLink's records.
 
-> TODO(Member D): when Reconciliation is built, change its line above from
-> "planned" to what was actually done. If it is not built, say so here.
+Status of Reconciliation on 18 December: the comparison logic and the service
+are implemented and tested (`src/modules/reconciliation/`). Saving to the
+database, the upload endpoint and the queue consumer are not built yet, so
+Reconciliation is not event-driven yet.
 
 ## Consequences
 

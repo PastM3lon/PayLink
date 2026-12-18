@@ -54,10 +54,9 @@ docker compose up -d --no-build app notifications-worker
 
 ## Known limitations
 
-- The deploy job needs a registered self-hosted runner. Until one is
-  registered the job waits in the queue.
-  > TODO(Member D): update this line after the runner is registered and the
-  > first deploy has run.
+- The deploy job needs a registered self-hosted runner. At the time of writing
+  no runner is registered (the repository owner is arranging it), so the job
+  waits in the queue and has not run yet. The rollback was not exercised either.
 - The 70 % coverage target is reported, not enforced: the pipeline does not
   fail below it yet.
 - Rollback restores the previous image but does not undo database migrations.

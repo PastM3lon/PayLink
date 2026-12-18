@@ -27,10 +27,11 @@ billers, with the mock response times of the brief.
 
 ## Availability
 
-- **Biller outage (NFR-3):** each biller has its own adapter and a 10-second
-  timeout after which the payment becomes `Unknown` and the money stays held.
-  One biller failing does not touch the code path of the others. *Not yet
-  tested under load.*
+- **Biller outage (NFR-3):** each biller has its own adapter, and every call
+  has a timeout that aborts the request. In the payment flow a timeout leaves
+  the payment `Unknown` and the money held. One biller failing does not touch
+  the code path of the others. *Not tested end to end:* the adapters exist but
+  the payment flow still uses a fake gateway, and nothing was run under load.
 - **SMS provider outage (hard case 5):** *tested*. The payment completes, 4
   attempts are made, the notification ends `UNDELIVERED`.
 - **API restart:** queued notifications survive, because they live in Redis
@@ -49,9 +50,12 @@ billers, with the mock response times of the brief.
 
 ## Modifiability
 
-- **New biller (NFR-4, hard case 8):** a new adapter in Biller Integration plus
-  configuration; no other module changes, because Payment Processing depends
-  only on the `Biller` interface. To be demonstrated by the change report.
+- **New biller (NFR-4, hard case 8):** a biller that uses an existing protocol
+  needs configuration only. A new protocol needs a new adapter registered in the
+  Biller Integration factory, plus one new value in the `BillerProtocol`
+  database enum, which is a migration outside that module. Payment Processing
+  depends only on the `BillerGateway` interface. To be demonstrated by the
+  change report.
 - **ElectroCo v2:** only the ElectroCo adapter changes (field names, piasters,
   signing).
 - **New notification channel (push, email):** a new class implementing the
