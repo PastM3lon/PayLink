@@ -16,6 +16,13 @@ export type {
   CreatePaymentInput,
   PaymentView,
 } from './payment-flow.service';
+export {
+  BILLER_STATUS_QUERY,
+  type BillerStatusQuery,
+  type BillerStatusQueryInput,
+  type BillerStatusQueryResult,
+  type BillerStatusQueryStatus,
+} from './biller-status-query';
 export { PaymentController } from './payment.controller';
 export { AgentPaymentController } from './agent-payment.controller';
 export { CommissionPolicy } from './commission-policy';

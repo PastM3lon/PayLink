@@ -6,6 +6,7 @@ export { AquaCoAdapter } from './aquaco.adapter';
 export { TopUpNetAdapter } from './topupnet.adapter';
 export { TopUpNetCallbackController } from './topupnet-callback.controller';
 export { TopUpNetCallbackService } from './topupnet-callback.service';
+export { BillerStatusQueryAdapter } from './biller-status-query.adapter';
 export { TopUpNetCallbackDto, TopUpNetCallbackStatus } from './topupnet-callback.dto';
 export type {
   BillInput,

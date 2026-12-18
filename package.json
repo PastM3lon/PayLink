@@ -15,6 +15,7 @@
     "mock:electroco": "node mock-billers/electroco.js",
     "mock:aquaco": "node mock-billers/aquaco.js",
     "mock:topupnet": "node mock-billers/topupnet.js",
+    "unknown-retry": "ts-node src/unknown-retry-worker.ts",
     "test": "jest",
     "test:coverage:domain": "jest --coverage --runInBand --testPathIgnorePatterns=wallet.hold-stress.int.spec.ts"
   },
