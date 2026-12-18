@@ -1,5 +1,7 @@
 import {
   AccountRole,
+  BillerProtocol,
+  FeeType,
   Prisma,
   PrismaClient,
   VerificationLevel,
@@ -63,6 +65,98 @@ const defaultConfigurationSettings = [
   { key: 'system.time_zone', value: 'Africa/Cairo' },
 ] as const;
 
+type DemoBiller = {
+  name: string;
+  protocol: BillerProtocol;
+  active: boolean;
+  supportsLiveInquiry: boolean;
+  supportsStatusQuery: boolean;
+  isAsynchronous: boolean;
+  services: Array<{
+    name: string;
+    requiredFields: Prisma.InputJsonValue;
+    minAmount: string;
+    maxAmount: string;
+    feeType: FeeType;
+    active: boolean;
+  }>;
+};
+
+const demoBillers: DemoBiller[] = [
+  {
+    name: 'ElectroCo',
+    protocol: BillerProtocol.REST_JSON,
+    active: true,
+    supportsLiveInquiry: true,
+    supportsStatusQuery: true,
+    isAsynchronous: false,
+    services: [
+      {
+        name: 'electricity',
+        requiredFields: ['meterNumber'],
+        minAmount: monetarySetting('5'),
+        maxAmount: monetarySetting('10000'),
+        feeType: FeeType.FIXED,
+        active: true,
+      },
+    ],
+  },
+  {
+    name: 'AquaCo',
+    protocol: BillerProtocol.SOAP_XML,
+    active: true,
+    supportsLiveInquiry: true,
+    supportsStatusQuery: true,
+    isAsynchronous: false,
+    services: [
+      {
+        name: 'water',
+        requiredFields: ['waterAccountNumber'],
+        minAmount: monetarySetting('5'),
+        maxAmount: monetarySetting('10000'),
+        feeType: FeeType.FIXED,
+        active: true,
+      },
+    ],
+  },
+  {
+    name: 'TopUpNet',
+    protocol: BillerProtocol.REST_JSON_ASYNC,
+    active: true,
+    supportsLiveInquiry: false,
+    supportsStatusQuery: false,
+    isAsynchronous: true,
+    services: [
+      {
+        name: 'mobile',
+        requiredFields: ['phoneNumber'],
+        minAmount: monetarySetting('5'),
+        maxAmount: monetarySetting('10000'),
+        feeType: FeeType.PERCENTAGE,
+        active: true,
+      },
+    ],
+  },
+  {
+    name: 'NetCo',
+    protocol: BillerProtocol.BATCH_CSV,
+    active: true,
+    supportsLiveInquiry: false,
+    supportsStatusQuery: false,
+    isAsynchronous: true,
+    services: [
+      {
+        name: 'internet',
+        requiredFields: ['internetAccountNumber'],
+        minAmount: monetarySetting('5'),
+        maxAmount: monetarySetting('10000'),
+        feeType: FeeType.TIERED,
+        active: true,
+      },
+    ],
+  },
+];
+
 type DemoAccount = (typeof demoAccounts)[number];
 
 async function ensureDemoAccount(
@@ -92,6 +186,55 @@ async function ensureDemoAccount(
   });
 
   return account.id;
+}
+
+async function ensureDemoBiller(
+  transaction: Prisma.TransactionClient,
+  definition: DemoBiller,
+): Promise<void> {
+  const biller = await transaction.biller.upsert({
+    where: { name: definition.name },
+    update: {
+      protocol: definition.protocol,
+      active: definition.active,
+      supportsLiveInquiry: definition.supportsLiveInquiry,
+      supportsStatusQuery: definition.supportsStatusQuery,
+      isAsynchronous: definition.isAsynchronous,
+    },
+    create: {
+      name: definition.name,
+      protocol: definition.protocol,
+      active: definition.active,
+      supportsLiveInquiry: definition.supportsLiveInquiry,
+      supportsStatusQuery: definition.supportsStatusQuery,
+      isAsynchronous: definition.isAsynchronous,
+    },
+  });
+
+  for (const service of definition.services) {
+    const existing = await transaction.billerService.findFirst({
+      where: { billerId: biller.id, name: service.name },
+    });
+    const data = {
+      name: service.name,
+      requiredFields: service.requiredFields,
+      minAmount: service.minAmount,
+      maxAmount: service.maxAmount,
+      feeType: service.feeType,
+      active: service.active,
+    };
+
+    if (existing) {
+      await transaction.billerService.update({
+        where: { id: existing.id },
+        data,
+      });
+    } else {
+      await transaction.billerService.create({
+        data: { ...data, billerId: biller.id },
+      });
+    }
+  }
 }
 
 async function seedDemoData(): Promise<void> {
@@ -136,13 +279,17 @@ async function seedDemoData(): Promise<void> {
         updatedAt: new Date(),
       },
     });
+
+    for (const definition of demoBillers) {
+      await ensureDemoBiller(transaction, definition);
+    }
   });
 }
 
 async function runSeed(): Promise<void> {
   try {
     await seedDemoData();
-    console.info('PayLink demo accounts and configuration are seeded.');
+    console.info('PayLink demo accounts, configuration, and billers are seeded.');
   } finally {
     await prisma.$disconnect();
   }
