@@ -42,8 +42,12 @@ The one allowed cross-module write is the audit record, written by the audit
 log inside the caller's transaction so that it commits or rolls back with the
 money movement.
 
-> TODO(Member D): ask each owner to confirm their row. `promotion` and `inquiry`
-> are the two assignments that were not discussed explicitly.
+Two notes on the table. First, the assignment of `promotion` and `inquiry` was
+proposed by the architecture owner and has not been confirmed by the other
+module owners. Second, Biller Integration owns `biller_callback`, `biller_event`
+and `biller_response_log`, but no code writes them yet: callbacks are not
+received and biller calls are not logged. The tables are reserved for that
+module.
 
 ## Consequences
 
