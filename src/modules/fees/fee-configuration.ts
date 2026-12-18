@@ -8,10 +8,9 @@ export interface FeeRule {
 }
 
 export interface FeeConfiguration {
-  getFeeRule(service: string): FeeRule | undefined;
-  setFeeRule(service: string, rule: FeeRule): void;
-  getPromotions(): readonly Promotion[];
-  setPromotions(promotions: readonly PromotionDefinition[]): void;
+  getFeeRule(service: string): Promise<FeeRule | undefined>;
+  getPromotions(): Promise<readonly Promotion[]>;
+  getTimeZone(): Promise<string>;
 }
 
 export class InMemoryFeeConfiguration implements FeeConfiguration {
@@ -21,6 +20,7 @@ export class InMemoryFeeConfiguration implements FeeConfiguration {
   constructor(
     rules: Readonly<Record<string, FeeRule>> = {},
     promotions: readonly PromotionDefinition[] = [],
+    private readonly timeZone = 'Africa/Cairo',
   ) {
     for (const [service, rule] of Object.entries(rules)) {
       this.rules.set(service, rule);
@@ -28,7 +28,7 @@ export class InMemoryFeeConfiguration implements FeeConfiguration {
     this.setPromotions(promotions);
   }
 
-  getFeeRule(service: string): FeeRule | undefined {
+  async getFeeRule(service: string): Promise<FeeRule | undefined> {
     return this.rules.get(service);
   }
 
@@ -36,11 +36,15 @@ export class InMemoryFeeConfiguration implements FeeConfiguration {
     this.rules.set(service, rule);
   }
 
-  getPromotions(): readonly Promotion[] {
+  async getPromotions(): Promise<readonly Promotion[]> {
     return this.promotions;
   }
 
   setPromotions(promotions: readonly PromotionDefinition[]): void {
     this.promotions = promotions.map((promotion) => new Promotion(promotion));
+  }
+
+  async getTimeZone(): Promise<string> {
+    return this.timeZone;
   }
 }

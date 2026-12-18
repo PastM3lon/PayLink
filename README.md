@@ -32,9 +32,9 @@ npx prisma db seed
 The Prisma config loads `.env` when present. Compose continues to supply
 `DATABASE_URL` directly to its services.
 
-Fee rules and promotions are stored in [`config/fees.json`](./config/fees.json).
-Edit that file and restart the app (or the Compose service) for changes to load.
-For another file location, set `PAYLINK_FEE_CONFIG_PATH`.
+Fee rules are read from the `fee.*` configuration settings, and promotions are
+read from the Promotion table. Configuration updates apply to the next fee
+calculation; promotion dates are inclusive in the configured system time zone.
 
 ## Run checks locally
 

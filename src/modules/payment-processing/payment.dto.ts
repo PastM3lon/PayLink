@@ -18,6 +18,11 @@ export class CreatePaymentDto {
   billInput!: Record<string, unknown>;
 }
 
+export class CreateAgentPaymentDto extends CreatePaymentDto {
+  @ApiProperty({ format: 'uuid' })
+  customerId!: string;
+}
+
 export class PaymentResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;

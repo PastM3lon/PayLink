@@ -8,13 +8,17 @@ export {
 } from './payment-fraud-hold.service';
 export {
   PaymentFlowService,
+  createAgentPaymentRequestFingerprint,
   createPaymentRequestFingerprint,
 } from './payment-flow.service';
 export type {
+  CreateAgentPaymentInput,
   CreatePaymentInput,
   PaymentView,
 } from './payment-flow.service';
 export { PaymentController } from './payment.controller';
+export { AgentPaymentController } from './agent-payment.controller';
+export { CommissionPolicy } from './commission-policy';
 export {
   BILLER_GATEWAY,
   FakeBillerGateway,

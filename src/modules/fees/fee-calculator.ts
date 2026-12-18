@@ -1,6 +1,7 @@
 import Decimal from 'decimal.js';
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { FeeConfiguration } from './fee-configuration';
+import { DomainError } from '../../shared/domain-error';
 import {
   FixedFeeStrategy,
   PercentageFeeStrategy,
@@ -39,24 +40,33 @@ export class FeeCalculator {
     @Inject(FEE_CONFIGURATION) private readonly configuration: FeeConfiguration,
   ) {}
 
-  calculate(
+  async calculate(
     billerId: string,
     service: string,
     billAmount: DecimalInput,
     now: Date = new Date(),
-  ): FeeQuote {
+  ): Promise<FeeQuote> {
     const amount = new Decimal(billAmount);
-    const promotional = this.configuration
-      .getPromotions()
-      .some((promotion) => promotion.isActive(billerId, now));
+    const [promotions, timeZone] = await Promise.all([
+      this.configuration.getPromotions(),
+      this.configuration.getTimeZone(),
+    ]);
+    const promotional = promotions.some((promotion) =>
+      promotion.isActive(billerId, now, timeZone),
+    );
 
     let fee: Decimal;
     if (promotional) {
       fee = new Decimal(0);
     } else {
-      const rule = this.configuration.getFeeRule(service);
+      const rule = await this.configuration.getFeeRule(service);
       if (!rule) {
-        throw new Error(`No fee rule configured for service "${service}"`);
+        throw new DomainError(
+          'FEE_RULE_NOT_FOUND',
+          `No fee rule configured for service "${service}"`,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          { service },
+        );
       }
       fee = this.strategyFor(rule.type).calculate(amount, rule.parameters);
     }

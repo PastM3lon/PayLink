@@ -4,17 +4,18 @@ import {
   Injectable,
 } from '@nestjs/common';
 import {
+  AccountRole,
   BillerProtocol,
   PaymentState,
   Prisma,
   type Payment,
 } from '@prisma/client';
 import Decimal from 'decimal.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DomainError } from '../../shared/domain-error';
 import { PaymentEventPublisher } from '../../shared/payment-event-publisher';
-import { FeeCalculator } from '../../fees/fee-calculator';
+import { FeeCalculator } from '../fees/fee-calculator';
 import {
   ConfigurationService,
   CONFIGURATION_KEYS,
@@ -28,6 +29,7 @@ import {
 import { findPaymentReplay, type PaymentReplay } from './idempotency';
 import { PaymentFraudHoldService } from './payment-fraud-hold.service';
 import { applyPaymentTransition } from './payment-transition';
+import { CommissionPolicy } from './commission-policy';
 
 const REPLAY_WAIT_GRACE_MS = 1_000;
 const REPLAY_POLL_MS = 50;
@@ -39,6 +41,10 @@ export interface CreatePaymentInput {
   billInput: Record<string, unknown>;
 }
 
+export interface CreateAgentPaymentInput extends CreatePaymentInput {
+  customerId: string;
+}
+
 export interface PaymentView {
   id: string;
   reference: string;
@@ -47,6 +53,13 @@ export interface PaymentView {
   fee: string;
   total: string;
   createdAt: string;
+}
+
+interface PaymentIdentity {
+  customerId: string;
+  payerId: string;
+  agentId?: string;
+  idempotencyOwnerId: string;
 }
 
 interface CreatedPaymentContext {
@@ -69,6 +82,7 @@ export class PaymentFlowService {
     private readonly wallet: WalletService,
     private readonly feeCalculator: FeeCalculator,
     private readonly configuration: ConfigurationService,
+    private readonly commissionPolicy: CommissionPolicy,
     @Inject(BILLER_GATEWAY) private readonly gateway: BillerGateway,
     private readonly publisher: PaymentEventPublisher,
   ) {}
@@ -80,11 +94,55 @@ export class PaymentFlowService {
     now: Date,
   ): Promise<PaymentView> {
     const fingerprint = createPaymentRequestFingerprint(input);
+    return this.createPaymentWithIdentity(
+      input,
+      {
+        customerId,
+        payerId: customerId,
+        idempotencyOwnerId: customerId,
+      },
+      idempotencyKey,
+      fingerprint,
+      now,
+    );
+  }
 
+  async createAgentPayment(
+    input: CreateAgentPaymentInput,
+    agentId: string,
+    idempotencyKey: string,
+    now: Date,
+  ): Promise<PaymentView> {
+    const { customerId, ...paymentInput } = input;
+    return this.createPaymentWithIdentity(
+      paymentInput,
+      {
+        customerId,
+        payerId: agentId,
+        agentId,
+        idempotencyOwnerId: agentId,
+      },
+      idempotencyKey,
+      createAgentPaymentRequestFingerprint(input),
+      now,
+    );
+  }
+
+  private async createPaymentWithIdentity(
+    input: CreatePaymentInput,
+    identity: PaymentIdentity,
+    idempotencyKey: string,
+    fingerprint: string,
+    now: Date,
+  ): Promise<PaymentView> {
     let result: TransactionResult;
     try {
       result = await this.prisma.$transaction(async (tx) => {
-        const replay = await findPaymentReplay(tx, customerId, idempotencyKey);
+        const replay = await findPaymentReplay(
+          tx,
+          identity.idempotencyOwnerId,
+          idempotencyKey,
+        );
         if (replay) {
           compareFingerprint(replay, fingerprint);
           return { replay };
@@ -93,7 +151,7 @@ export class PaymentFlowService {
         const created = await this.createInTransaction(
           tx,
           input,
-          customerId,
+          identity,
           idempotencyKey,
           fingerprint,
           now,
@@ -102,7 +160,7 @@ export class PaymentFlowService {
       });
     } catch (error) {
       const replay = await this.findReplayAfterCreationFailure(
-        customerId,
+        identity.idempotencyOwnerId,
         idempotencyKey,
         fingerprint,
         input.inquiryId,
@@ -126,12 +184,15 @@ export class PaymentFlowService {
       return toPaymentView(payment);
     }
 
-    return this.processCreated(result.created, customerId, idempotencyKey, now);
+    return this.processCreated(result.created, identity.payerId, idempotencyKey, now);
   }
 
-  async getPayment(reference: string, customerId: string): Promise<PaymentView> {
+  async getPayment(reference: string, accountId: string): Promise<PaymentView> {
     const payment = await this.prisma.payment.findFirst({
-      where: { reference, customerId },
+      where: {
+        reference,
+        OR: [{ customerId: accountId }, { payerId: accountId }],
+      },
     });
     if (!payment) {
       throw new DomainError(
@@ -147,12 +208,26 @@ export class PaymentFlowService {
   private async createInTransaction(
     tx: Prisma.TransactionClient,
     input: CreatePaymentInput,
-    customerId: string,
+    identity: PaymentIdentity,
     idempotencyKey: string,
     fingerprint: string,
     now: Date,
   ): Promise<CreatedPaymentContext> {
     const amount = parsePaymentAmount(input.amount);
+    if (identity.agentId) {
+      const customer = await tx.account.findUnique({
+        where: { id: identity.customerId },
+        select: { role: true },
+      });
+      if (customer?.role !== AccountRole.CUSTOMER) {
+        throw new DomainError(
+          'CUSTOMER_NOT_FOUND',
+          'The payment customer was not found',
+          HttpStatus.NOT_FOUND,
+          { customerId: identity.customerId },
+        );
+      }
+    }
     const billerService = await tx.billerService.findUnique({
       where: { id: input.billerServiceId },
       include: { biller: true },
@@ -195,8 +270,9 @@ export class PaymentFlowService {
       const payment = await tx.payment.create({
         data: {
           reference: `PAY-${randomUUID()}`,
-          customerId,
-          payerId: customerId,
+          customerId: identity.customerId,
+          payerId: identity.payerId,
+          agentId: identity.agentId,
           billerServiceId: input.billerServiceId,
           billInput: input.billInput as Prisma.InputJsonValue,
           amount: new Prisma.Decimal(amount.toFixed(2)),
@@ -217,7 +293,7 @@ export class PaymentFlowService {
       );
       await tx.idempotencyRecord.create({
         data: {
-          customerId,
+          customerId: identity.idempotencyOwnerId,
           idempotencyKey,
           requestFingerprint: fingerprint,
           paymentId: payment.id,
@@ -243,7 +319,7 @@ export class PaymentFlowService {
       await this.validateInquiry(
         tx,
         input.inquiryId,
-        customerId,
+        identity.customerId,
         input.billerServiceId,
         amount,
       );
@@ -257,30 +333,18 @@ export class PaymentFlowService {
     }
 
     const feeRuleKey = normalizeFeeRuleKey(billerService.name);
-    let quote;
-    try {
-      quote = this.feeCalculator.calculate(
-        billerService.billerId,
-        feeRuleKey,
-        amount,
-        now,
-      );
-    } catch (error) {
-      throw new DomainError(
-        'FEE_RULE_NOT_FOUND',
-        error instanceof Error
-          ? error.message
-          : 'No fee rule configured for the biller service',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-        { billerServiceId: input.billerServiceId, feeRuleKey },
-      );
-    }
+    const quote = await this.feeCalculator.calculate(
+      billerService.billerId,
+      feeRuleKey,
+      amount,
+      now,
+    );
 
     if (input.inquiryId) {
       const consumed = await tx.inquiry.updateMany({
         where: {
           id: input.inquiryId,
-          customerId,
+          customerId: identity.customerId,
           billerServiceId: input.billerServiceId,
           used: false,
           amountDue: new Prisma.Decimal(amount.toFixed(2)),
@@ -295,8 +359,9 @@ export class PaymentFlowService {
     const payment = await tx.payment.create({
       data: {
         reference: `PAY-${randomUUID()}`,
-        customerId,
-        payerId: customerId,
+        customerId: identity.customerId,
+        payerId: identity.payerId,
+        agentId: identity.agentId,
         billerServiceId: input.billerServiceId,
         inquiryId: input.inquiryId ?? null,
         billInput: input.billInput as Prisma.InputJsonValue,
@@ -310,7 +375,7 @@ export class PaymentFlowService {
 
     await tx.idempotencyRecord.create({
       data: {
-        customerId,
+        customerId: identity.idempotencyOwnerId,
         idempotencyKey,
         requestFingerprint: fingerprint,
         paymentId: payment.id,
@@ -379,13 +444,13 @@ export class PaymentFlowService {
 
   private async processCreated(
     context: CreatedPaymentContext,
-    customerId: string,
+    payerAccountId: string,
     idempotencyKey: string,
     now: Date,
   ): Promise<PaymentView> {
     const result = await this.fraudHold.evaluateAndPlaceHold({
       paymentId: context.payment.id,
-      payerAccountId: customerId,
+      payerAccountId,
       idempotencyKey,
       now,
     });
@@ -420,9 +485,8 @@ export class PaymentFlowService {
       return toPaymentView(await this.getPaymentById(context.payment.id));
     }
     if (outcome.outcome === 'confirmed') {
-      await this.confirm(context, result.hold.holdId, context.payment.fee, now);
+      await this.completePayment(context.payment.id, now);
       const payment = await this.getPaymentById(context.payment.id);
-      this.publishCompleted(payment, now);
       return toPaymentView(payment);
     }
     if (outcome.outcome === 'refused') {
@@ -462,26 +526,55 @@ export class PaymentFlowService {
     }
   }
 
-  private async confirm(
-    context: CreatedPaymentContext,
-    holdId: string,
-    fee: Prisma.Decimal,
+  async completePayment(
+    paymentId: string,
     now: Date,
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.findUnique({
+        where: { id: paymentId },
+      });
+      if (!payment) {
+        throw new DomainError(
+          'PAYMENT_NOT_FOUND',
+          'Payment was not found',
+          HttpStatus.NOT_FOUND,
+          { paymentId },
+        );
+      }
       await applyPaymentTransition(
         tx,
-        context.payment.id,
-        PaymentState.SENT_TO_BILLER,
+        paymentId,
+        payment.state,
         'complete',
         now,
       );
+      const hold = await tx.hold.findUnique({
+        where: { paymentId },
+        select: { id: true },
+      });
+      if (!hold) {
+        throw new DomainError(
+          'HOLD_NOT_FOUND',
+          'The payment does not have a hold to confirm',
+          HttpStatus.CONFLICT,
+          { paymentId },
+        );
+      }
+      const fee = new Decimal(payment.fee.toString());
+      const commission = payment.agentId
+        ? await this.commissionPolicy.calculate(fee)
+        : undefined;
       await this.wallet.confirmHold(
-        holdId,
-        { fee: new Decimal(fee.toString()) },
+        hold.id,
+        commission
+          ? { fee, commission }
+          : { fee },
         tx,
       );
     });
+    const payment = await this.getPaymentById(paymentId);
+    this.publishCompleted(payment, now);
   }
 
   private async failAndRefund(
@@ -619,56 +712,91 @@ export class PaymentFlowService {
   }
 
   private publishRejected(payment: Payment, reason: string, now: Date): void {
-    this.publisher.publish({
-      type: 'PaymentRejected',
-      payload: {
-        paymentId: payment.id,
-        accountId: payment.customerId,
-        amount: new Decimal(payment.amount.toString()),
-        currency: 'EGP',
-        occurredAt: now,
-        reason,
-      },
-    });
+    const recipients = payment.agentId
+      ? [payment.agentId]
+      : [payment.customerId];
+    for (const accountId of recipients) {
+      this.publisher.publish({
+        type: 'PaymentRejected',
+        payload: {
+          paymentId: payment.id,
+          accountId,
+          amount: new Decimal(payment.amount.toString()),
+          currency: 'EGP',
+          occurredAt: now,
+          reason,
+        },
+      });
+    }
   }
 
   private publishCompleted(payment: Payment, now: Date): void {
-    this.publisher.publish({
-      type: 'PaymentCompleted',
-      payload: {
-        paymentId: payment.id,
-        accountId: payment.customerId,
-        amount: new Decimal(payment.amount.toString()),
-        currency: 'EGP',
-        occurredAt: now,
-      },
-    });
+    const recipients = new Set(
+      [payment.customerId, payment.agentId].filter(
+        (accountId): accountId is string => accountId !== null,
+      ),
+    );
+    for (const accountId of recipients) {
+      this.publisher.publish({
+        type: 'PaymentCompleted',
+        payload: {
+          paymentId: payment.id,
+          accountId,
+          amount: new Decimal(payment.amount.toString()),
+          currency: 'EGP',
+          occurredAt: now,
+        },
+      });
+    }
   }
 
   private publishFailed(payment: Payment, reason: string, now: Date): void {
-    this.publisher.publish({
-      type: 'PaymentFailed',
-      payload: {
-        paymentId: payment.id,
-        accountId: payment.customerId,
-        amount: new Decimal(payment.amount.toString()),
-        currency: 'EGP',
-        occurredAt: now,
-        reason,
-      },
-    });
+    const recipients = new Set(
+      [payment.customerId, payment.agentId].filter(
+        (accountId): accountId is string => accountId !== null,
+      ),
+    );
+    for (const accountId of recipients) {
+      this.publisher.publish({
+        type: 'PaymentFailed',
+        payload: {
+          paymentId: payment.id,
+          accountId,
+          amount: new Decimal(payment.amount.toString()),
+          currency: 'EGP',
+          occurredAt: now,
+          reason,
+        },
+      });
+    }
   }
 }
 
 export function createPaymentRequestFingerprint(
   input: CreatePaymentInput,
 ): string {
-  return JSON.stringify({
+  const fingerprint = JSON.stringify(paymentFingerprintFields(input));
+  return createHash('sha256').update(fingerprint).digest('hex');
+}
+
+export function createAgentPaymentRequestFingerprint(
+  input: CreateAgentPaymentInput,
+): string {
+  const { customerId, ...paymentInput } = input;
+  const fingerprint = JSON.stringify({
+    customerId,
+    ...paymentFingerprintFields(paymentInput),
+  });
+  return createHash('sha256').update(fingerprint).digest('hex');
+}
+
+function paymentFingerprintFields(input: CreatePaymentInput) {
+  return {
     billerServiceId: input.billerServiceId,
     inquiryId: input.inquiryId ?? null,
     amount: parsePaymentAmount(input.amount).toFixed(2),
     billInput: canonicalize(input.billInput),
-  });
+  };
 }
 
 function parsePaymentAmount(value: string): Decimal {

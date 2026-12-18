@@ -73,6 +73,7 @@ export class PaymentController {
 
   @Get(':reference')
   @ApiOperation({ summary: 'Get a payment by reference' })
+  @Roles(AccountRole.CUSTOMER, AccountRole.AGENT)
   @ApiOkResponse({ type: PaymentResponseDto })
   @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
   @ApiForbiddenResponse({ type: ApiErrorResponseDto })
