@@ -4,6 +4,8 @@ import { HealthController } from "./health/health.controller";
 import { FeesModule } from "./modules/fees/fees.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { AccountsWalletModule } from "./modules/accounts-wallet";
+import { BillerCatalogModule } from "./modules/biller-catalog";
+import { BillerIntegrationModule } from "./modules/biller-integration";
 import { FraudModule } from "./modules/fraud";
 import { PaymentProcessingModule } from "./modules/payment-processing";
 import { NotificationsModule } from "./modules/notifications";
@@ -15,6 +17,8 @@ import { AccountContext } from "./shared/auth/account-context.guard";
   imports: [
     PrismaModule,
     AccountsWalletModule,
+    BillerCatalogModule,
+    BillerIntegrationModule,
     FraudModule,
     PaymentProcessingModule,
     PaymentEventsModule,
