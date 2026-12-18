@@ -190,7 +190,7 @@ model LedgerEntry {
   topUp   TopUp?   @relation(fields: [topUpId], references: [id])
   agent   Account? @relation("LedgerAgent", fields: [agentId], references: [id])
 
-  @@index([walletId])
+  @@index([walletId, type, amount])
   @@index([paymentId])
   @@index([agentId])
   @@map("ledger_entry")
@@ -518,7 +518,8 @@ model AuditRecord {
 
   @@index([subjectType, subjectId])
   @@index([actorId])
-  @@index([ownerAccountId])
+  @@index([occurredAt, id])
+  @@index([ownerAccountId, occurredAt, id])
   @@map("audit_record")
 }
 

@@ -5,7 +5,7 @@ import {
   VerificationLevel,
 } from '@prisma/client';
 import Decimal from 'decimal.js';
-import { CONFIGURATION_KEYS } from '../src/modules/configuration';
+import { CONFIGURATION_KEYS } from '../src/modules/configuration/configuration.keys';
 
 const prisma = new PrismaClient();
 

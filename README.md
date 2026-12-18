@@ -43,6 +43,11 @@ npx prisma db seed
 The Prisma config loads `.env` when present. Compose continues to supply
 `DATABASE_URL` directly to its services.
 
+Fee rules are read from the `fee.*` configuration settings, and promotions are
+read from the Promotion table. Configuration updates apply to the next fee
+calculation; promotion dates are inclusive in the configured system time zone.
+
+
 ## What starts
 
 | Container | Role | Port |
@@ -66,6 +71,7 @@ npm test -- --runInBand
 
 Always use `--runInBand`: the tests share one database, and running them in
 parallel causes MySQL deadlocks that are not real failures.
+
 
 ## Run checks locally
 

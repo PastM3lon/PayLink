@@ -13,6 +13,7 @@ export { ConfigurationService } from './configuration.service';
 export type {
   ConfigurationSettingView,
   PromotionDateRange,
+  PromotionSettingView,
 } from './configuration.service';
 export type {
   AmountRange,

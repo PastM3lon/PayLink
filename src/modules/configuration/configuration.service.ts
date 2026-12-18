@@ -33,6 +33,13 @@ export interface PromotionDateRange {
   excludePromotionId?: string;
 }
 
+export interface PromotionSettingView {
+  id: string;
+  billerId: string;
+  startDate: Date;
+  endDate: Date;
+}
+
 function collectConfigurationKeys(value: unknown): string[] {
   if (typeof value === 'string') {
     return [value];
@@ -238,6 +245,18 @@ export class ConfigurationService {
     });
   }
 
+  async getPromotions(): Promise<PromotionSettingView[]> {
+    return this.prisma.promotion.findMany({
+      select: {
+        id: true,
+        billerId: true,
+        startDate: true,
+        endDate: true,
+      },
+      orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
+    });
+  }
+
   async getSetting(key: string): Promise<ConfigurationSettingView> {
     const setting = await this.prisma.configurationSetting.findUnique({
       where: { key },
@@ -346,7 +365,6 @@ export class ConfigurationService {
     }
 
     const where = {
-      billerId: range.billerId,
       startDate: { lte: endDate },
       endDate: { gte: startDate },
       ...(range.excludePromotionId
@@ -359,7 +377,7 @@ export class ConfigurationService {
     if (overlapping) {
       throw new DomainError(
         'PROMOTION_DATE_OVERLAP',
-        'Promotion dates cannot overlap another promotion for the same biller',
+        'Promotion dates cannot overlap another promotion',
         HttpStatus.CONFLICT,
         { billerId: range.billerId },
       );

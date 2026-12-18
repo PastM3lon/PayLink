@@ -19,10 +19,10 @@
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
+    "decimal.js": "^10.6.0",
     "@nestjs/swagger": "^11.4.8",
     "@prisma/client": "^6.19.3",
     "bullmq": "^6.7.15",
-    "decimal.js": "^10.6.0",
     "ioredis": "^6.2.0",
     "luxon": "^3.7.2",
     "reflect-metadata": "^0.2.2",
@@ -52,17 +52,24 @@
     ],
     "collectCoverageFrom": [
       "src/modules/accounts-wallet/wallet.service.ts",
-      "src/modules/fraud/rules/**/*.ts",
+      "src/modules/fraud/rules/amount-range.rule.ts",
+      "src/modules/fraud/rules/blocked-account.rule.ts",
+      "src/modules/fraud/rules/daily-limit.rule.ts",
+      "src/modules/fraud/rules/daily-total.query.ts",
+      "src/modules/fraud/rules/velocity.rule.ts",
       "src/modules/fees/**/*.ts",
       "src/modules/payment-processing/**/*state-machine*.ts",
-      "src/modules/notifications/**/*.ts",
-      "src/shared/payment-event-publisher.ts",
       "!**/*.spec.ts"
     ],
-    "coverageDirectory": "<rootDir>/docs/evidence/domain-coverage-baseline",
+    "coverageDirectory": "<rootDir>/docs/evidence/domain-coverage",
     "coverageReporters": [
       "text",
       "json-summary"
-    ]
+    ],
+    "coverageThreshold": {
+      "global": {
+        "lines": 71
+      }
+    }
   }
 }

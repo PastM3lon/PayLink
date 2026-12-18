@@ -17,6 +17,7 @@ import {
   ApiOperation,
   ApiSecurity,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { AccountRole } from '@prisma/client';
 import type { AuthenticatedRequest } from '../../shared/auth/authenticated-request';
@@ -40,6 +41,7 @@ export class ConfigurationController {
   @ApiOperation({ summary: 'List configuration settings for support and admins' })
   @ApiOkResponse({ type: ConfigurationSettingDto, isArray: true })
   @ApiForbiddenResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
   list(): Promise<ConfigurationSettingDto[]> {
     return this.configuration.list();
   }
@@ -49,6 +51,7 @@ export class ConfigurationController {
   @ApiOkResponse({ type: ConfigurationSettingDto })
   @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
   get(@Param('key') key: string): Promise<ConfigurationSettingDto> {
     return this.configuration.getSetting(key);
   }
@@ -62,6 +65,7 @@ export class ConfigurationController {
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })
   @ApiForbiddenResponse({ type: ApiErrorResponseDto })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
   update(
     @Param('key') key: string,
     @Body() input: UpdateConfigurationDto,

@@ -1,9 +1,15 @@
 import { Controller, Get, HttpStatus, Req } from '@nestjs/common';
 import { AccountRole } from '@prisma/client';
-import { ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import {
+  ApiOkResponse,
+  ApiSecurity,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
 import type { AuthenticatedRequest } from '../../shared/auth/authenticated-request';
 import { Roles } from '../../shared/auth/roles.decorator';
 import { DomainError } from '../../shared/domain-error';
+import { ApiErrorResponseDto } from '../../shared/api-error.dto';
 import { AuditLog } from './audit-log';
 import { AuditRecordResponseDto } from './audit.dto';
 
@@ -21,6 +27,7 @@ export class AuditController {
 
   @Get()
   @ApiOkResponse({ type: AuditRecordResponseDto, isArray: true })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
   async list(
     @Req() request: AuthenticatedRequest,
   ): Promise<AuditRecordResponseDto[]> {
