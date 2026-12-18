@@ -536,7 +536,9 @@ describe('Biller Integration Adapters, Factory, and Facade', () => {
       const configuration = {
         getDuration: jest.fn((key: string) =>
           Promise.resolve(
-            key === 'biller.topupnet_transport_timeout_seconds' ? 60 : 10,
+            key === CONFIGURATION_KEYS.biller.topUpNetTransportTimeoutSeconds
+              ? 60
+              : 10,
           ),
         ),
       } as unknown as ConfigurationService;
