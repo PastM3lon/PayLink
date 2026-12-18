@@ -7,6 +7,7 @@ import { BillerAdapterFactory } from './biller-adapter.factory';
 import { BillerGatewayAdapter } from './biller-gateway.adapter';
 import { BillerIntegration } from './biller-integration.service';
 import { ElectroCoAdapter } from './electroco.adapter';
+import { GasCoAdapter } from './gasco.adapter';
 import { TopUpNetAdapter } from './topupnet.adapter';
 
 @Module({
@@ -15,6 +16,7 @@ import { TopUpNetAdapter } from './topupnet.adapter';
     ElectroCoAdapter,
     AquaCoAdapter,
     TopUpNetAdapter,
+    GasCoAdapter,
     BillerAdapterFactory,
     BillerIntegration,
     BillerGatewayAdapter,
@@ -24,6 +26,7 @@ import { TopUpNetAdapter } from './topupnet.adapter';
     ElectroCoAdapter,
     AquaCoAdapter,
     TopUpNetAdapter,
+    GasCoAdapter,
     BillerAdapterFactory,
     BillerIntegration,
     BILLER_GATEWAY,
