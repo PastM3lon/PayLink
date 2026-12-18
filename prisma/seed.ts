@@ -58,6 +58,7 @@ const defaultConfigurationSettings = [
   { key: 'fee.internet.above_threshold_egp', value: monetarySetting('4') },
   { key: 'agent.commission.share_percent', value: '40' },
   { key: 'biller.timeout_seconds', value: '10' },
+  { key: 'biller.topupnet_transport_timeout_seconds', value: '60' },
   { key: 'payment.unknown_retry_delays_minutes', value: '[1,5,15]' },
   { key: 'notification.retry_count', value: '3' },
   { key: 'notification.retry_delays_minutes', value: '[1,5,15]' },
