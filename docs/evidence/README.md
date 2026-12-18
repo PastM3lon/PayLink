@@ -1,41 +1,47 @@
 # Wallet hold stress evidence
 
-`wallet-hold-stress-report.json` is the most recently saved output of the
-15-round, 15-concurrent-holds-per-round MySQL integration stress test. Rerun
-the test to produce a fresh report:
+`wallet-hold-stress-report.json` records a 15-round,
+15-concurrent-holds-per-round MySQL integration stress test from **2026-12-13**.
+It is historical evidence, not a current result. Rerun it against the intended
+live local MySQL test database before citing any numbers in the final report.
+From the repository root in PowerShell, with MySQL running and `DATABASE_URL`
+configured for the test database, run:
 
-```sh
+```powershell
 npx jest --runInBand src/modules/accounts-wallet/wallet.hold-stress.int.spec.ts
+git diff --check
 ```
-
-The saved report is from 2026-12-13; this pass did not rerun the MySQL stress
-test.
 
 The checked-in report records 225 attempts: 15 holds succeeded and 210 returned
 insufficient funds. It records no rejected transactions, lock-wait timeouts, or
 negative balances; each round finished with EGP 400.00 available and EGP 600.00
-held. These are results from that saved run, not a result of editing this file.
+held. Treat these figures as results from the 2026-12-13 run until the rerun
+produces a fresh report.
 
 ## Domain-only coverage (NFR-6)
 
-`npm run test:coverage:domain` writes the current Jest summary to
-`domain-coverage/coverage-summary.json`. Its collection scope is the wallet
-service and executable fraud rules/daily-total query; ledger-derived balances
-and hold behavior are exercised through the wallet service. Controllers,
-notifications, event-publishing code, and Prisma infrastructure are not in the
-collection scope.
+`npm run test:coverage:domain` writes Jest's summary to
+`docs/evidence/domain-coverage/coverage-summary.json`. The current configured
+collection is `src/modules/accounts-wallet/wallet.service.ts`,
+`src/modules/fraud/rules/{amount-range,blocked-account,daily-limit,velocity}.rule.ts`,
+`src/modules/fraud/rules/daily-total.query.ts`, `src/modules/fees/**/*.ts`,
+`src/modules/payment-processing/**/*state-machine*.ts`, and
+`src/modules/reconciliation/**/*.ts`. This is a selected subset, not coverage
+of all domain logic; payment-flow orchestration, controllers, notifications,
+biller adapters, and Prisma infrastructure are not included.
 
 The checked-in summary at
 [`domain-coverage/coverage-summary.json`](./domain-coverage/coverage-summary.json)
-records 291 of 336 domain lines covered (86.6%). Jest now enforces a 71% global
-line-coverage minimum for this scoped collection, so passing the domain coverage
-command demonstrates coverage above NFR-6's 70% line target. The saved summary
-was reused, not regenerated during this documentation/OpenAPI pass.
+records 291 of 336 lines covered (86.6%) and 67.75% branch coverage. That
+summary predates the current collection scope and is **not** the current-scope
+result. Jest enforces a 71% global line threshold for the selected files;
+passing this command does not prove 70% coverage across all domain logic.
 
-Fees and a payment state machine do not currently have implementation files, so
-they cannot contribute coverage yet. `domain-coverage-baseline/` is a historical
-snapshot from the previous collection scope; do not treat its percentages as
-the result for the narrowed scope or as proof of the 70% target.
+The older `domain-coverage-baseline/coverage-summary.json` records 301 of 347
+lines covered (86.74%) for a different scope. The CI workflow currently
+uploads that baseline directory rather than the generated report. Until the
+upload path is corrected and a fresh summary is captured, neither checked-in
+percentage should be reported as current coverage.
 
 ## Monday-morning handoff
 

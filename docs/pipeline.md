@@ -17,12 +17,29 @@ checks, so the integration tests run against real infrastructure.
 | Build | `npm run build` (generates the Prisma client and compiles TypeScript) |
 | Test | `npm test -- --runInBand`: unit and integration tests, one file at a time because they share one database |
 | Coverage (domain logic) | `npm run test:coverage:domain` |
-| Upload coverage report | Saves the coverage summary as the `domain-coverage` artifact |
+| Upload coverage report | Intended to save the current coverage summary as the `domain-coverage` artifact |
 | Build Docker image | Builds the image to prove the Dockerfile works |
 
 Note: the pipeline applies migrations but does not seed. Integration tests
 create the configuration they need (a lesson from a real failure, see the
 prompt log).
+
+Jest collects coverage from `src/modules/accounts-wallet/wallet.service.ts`,
+the four fraud rule files and `daily-total.query.ts`, `src/modules/fees/**/*.ts`,
+`src/modules/payment-processing/**/*state-machine*.ts`, and
+`src/modules/reconciliation/**/*.ts`. This is a selected domain-code scope,
+not coverage of every domain module; for example, payment-flow orchestration
+is not in the collection list. Jest writes
+`docs/evidence/domain-coverage/coverage-summary.json` and enforces a 71% global
+line threshold for this selected scope.
+
+The workflow currently uploads `docs/evidence/domain-coverage-baseline`
+instead of the generated `docs/evidence/domain-coverage` directory. The
+checked-in summary at the generated path reports 86.6% lines (291/336) and
+67.75% branches, but it predates the current collection scope and must not be
+presented as coverage for the current scope. The baseline summary reports
+86.74% lines (301/347) for an older scope. Use a fresh coverage run after
+correcting the upload path before citing a current percentage.
 
 ## Job 2: `deploy` (self-hosted runner, only on `main`)
 
@@ -31,8 +48,8 @@ team machine that has Docker, because the stack is deployed locally.
 
 1. Tag the running image as `paylink-app:previous` (for rollback; skipped on
    the first deploy).
-2. `docker compose up -d --build` starts the full stack: MySQL, Redis,
-   migrations, seed, the API and the notifications worker.
+2. `docker compose up -d --build` starts MySQL, Redis, migrations, seed, the
+   API and the notifications worker.
 3. `Scripts/healthcheck.js` calls `GET /health` every 2 seconds for up to
    60 seconds.
 4. If the health check fails, the **rollback** step re-tags
@@ -48,17 +65,25 @@ docker compose up -d --no-build app notifications-worker
 
 ## Evidence
 
-- Coverage baseline: 86.74 % of lines on the collected domain files
-  (target 70 %), reported on every run as an artifact.
+- The latest recorded main-branch run (18 December 2026) completed build,
+  lint, tests, coverage, image build, deployment and the health check.
 - Branch protection on `main`, changes through pull requests with a review.
 
 ## Known limitations
 
-- The deploy job needs a registered self-hosted runner. At the time of writing
-  no runner is registered (the repository owner is arranging it), so the job
-  waits in the queue and has not run yet. The rollback was not exercised either.
-- The 70 % coverage target is reported, not enforced: the pipeline does not
-  fail below it yet.
-- Rollback restores the previous image but does not undo database migrations.
+- The Compose stack does not start the ElectroCo, AquaCo or TopUpNet mock
+  servers, the Unknown-payment retry worker, or a Reconciliation worker.
+  Mock-server scripts exist, but a full mock-backed payment flow is not
+  demonstrated by this Compose stack.
+- Payment orchestration and the biller gateway adapter are implemented and
+  wired. Fee strategies are implemented. Reconciliation currently has
+  comparison/service logic and tests, but no database adapter, settlement-file
+  intake/API, or queue worker.
+- The 71% Jest line threshold is enforced for the selected coverage scope; it
+  does not establish 70% coverage of all domain logic.
+- The current workflow uploads the historical baseline directory rather than
+  the generated coverage directory; see the scope and paths above.
+- The successful deployment did not exercise the rollback path. Rollback
+  restores the previous image but does not undo database migrations.
 - Images are built but not pushed to a registry, so a rollback works only on
   the machine that still has the previous image.
