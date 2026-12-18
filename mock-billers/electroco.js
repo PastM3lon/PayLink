@@ -1,7 +1,21 @@
 'use strict';
 
 const http = require('node:http');
-const { randomUUID } = require('node:crypto');
+const { createHmac, randomUUID, timingSafeEqual } = require('node:crypto');
+
+const CURRENCY_CODE = 'EGP';
+
+/**
+ * Local test/dev fallback only. Deployed environments should set
+ * ELECTROCO_V2_SIGNING_SECRET; the adapter uses the same fallback.
+ */
+const FALLBACK_SIGNING_SECRET = 'electroco-v2-local-dev-secret';
+
+function signingSecret() {
+  return (
+    process.env.ELECTROCO_V2_SIGNING_SECRET?.trim() || FALLBACK_SIGNING_SECRET
+  );
+}
 
 function sleep(ms) {
   return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
@@ -33,6 +47,55 @@ function parsePositiveInt(raw, fallback) {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
+function headerValue(req, name) {
+  const value = req.headers[name];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function verifySignature(req, rawBody, urlPath) {
+  const timestamp = headerValue(req, 'x-electroco-timestamp');
+  const signature = headerValue(req, 'x-electroco-signature');
+
+  if (typeof timestamp !== 'string' || !/^\d+$/.test(timestamp)) {
+    return false;
+  }
+  if (typeof signature !== 'string' || !/^[0-9a-f]{64}$/.test(signature)) {
+    return false;
+  }
+
+  const expected = createHmac('sha256', signingSecret())
+    .update(`${timestamp}.${req.method}.${urlPath}.${rawBody}`)
+    .digest('hex');
+
+  return timingSafeEqual(
+    Buffer.from(signature, 'hex'),
+    Buffer.from(expected, 'hex'),
+  );
+}
+
+function parseJsonBody(rawBody) {
+  try {
+    const parsed = JSON.parse(rawBody || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function isMissingMeter(meterId) {
+  return !meterId || meterId === 'NOT_FOUND' || meterId === 'METER_NOT_FOUND';
+}
+
+function isRefusedMeter(meterId) {
+  return meterId === 'REFUSED' || meterId === 'PAYMENT_REFUSED';
+}
+
+function newProviderRef() {
+  return `ELC-${randomUUID().slice(0, 8).toUpperCase()}`;
+}
+
 function createElectroCoServer(options = {}) {
   const getDelayMs = () =>
     options.delayMs !== undefined
@@ -50,155 +113,158 @@ function createElectroCoServer(options = {}) {
         return;
       }
 
-      if (req.method === 'POST' && urlPath === '/inquiry') {
-        const rawBody = await readRequestBody(req);
-        await sleep(getDelayMs());
+      const isInquiry = req.method === 'POST' && urlPath === '/inquiry';
+      const isPayment = req.method === 'POST' && urlPath === '/payments';
+      const isStatus =
+        req.method === 'GET' &&
+        /^\/payments\/([^/]+)\/status$/.test(urlPath);
 
-        let parsed;
-        try {
-          parsed = JSON.parse(rawBody || '{}');
-        } catch {
+      if (!isInquiry && !isPayment && !isStatus) {
+        sendJson(res, 404, {
+          errorCode: 'NOT_FOUND',
+          errorMessage: 'Route not found',
+        });
+        return;
+      }
+
+      const rawBody = await readRequestBody(req);
+      if (!verifySignature(req, rawBody, urlPath)) {
+        sendJson(res, 401, {
+          errorCode: 'INVALID_SIGNATURE',
+          errorMessage: 'ElectroCo v2 request signature is invalid',
+        });
+        return;
+      }
+
+      if (isInquiry) {
+        await sleep(getDelayMs());
+        const parsed = parseJsonBody(rawBody);
+        if (!parsed) {
           sendJson(res, 400, {
-            code: 'INVALID_JSON',
-            message: 'Request body must be valid JSON',
+            errorCode: 'INVALID_JSON',
+            errorMessage: 'Request body must be valid JSON',
           });
           return;
         }
 
-        const meterNumber =
-          typeof parsed.meterNumber === 'string' ? parsed.meterNumber.trim() : '';
-        if (
-          !meterNumber ||
-          meterNumber === 'NOT_FOUND' ||
-          meterNumber === 'METER_NOT_FOUND'
-        ) {
+        const meterId =
+          typeof parsed.meterId === 'string' ? parsed.meterId.trim() : '';
+        if (isMissingMeter(meterId)) {
           sendJson(res, 404, {
-            code: 'METER_NOT_FOUND',
-            message: `Meter "${meterNumber || 'unknown'}" was not found`,
+            errorCode: 'METER_NOT_FOUND',
+            errorMessage: `Meter "${meterId || 'unknown'}" was not found`,
           });
           return;
         }
 
         sendJson(res, 200, {
-          meterNumber,
-          amount: '350.00',
-          currency: 'EGP',
-          customerName: 'Demo ElectroCo Customer',
+          meterId,
+          amountPiasters: 35000,
+          currencyCode: CURRENCY_CODE,
+          subscriberName: 'Demo ElectroCo Customer',
         });
         return;
       }
 
-      if (req.method === 'POST' && urlPath === '/payments') {
-        const rawBody = await readRequestBody(req);
+      if (isPayment) {
         await sleep(getDelayMs());
-
-        let parsed;
-        try {
-          parsed = JSON.parse(rawBody || '{}');
-        } catch {
+        const parsed = parseJsonBody(rawBody);
+        if (!parsed) {
           sendJson(res, 400, {
-            code: 'INVALID_JSON',
-            message: 'Request body must be valid JSON',
+            errorCode: 'INVALID_JSON',
+            errorMessage: 'Request body must be valid JSON',
           });
           return;
         }
 
-        const paymentReference =
-          typeof parsed.paymentReference === 'string'
-            ? parsed.paymentReference.trim()
-            : '';
-        const meterNumber =
-          typeof parsed.meterNumber === 'string' ? parsed.meterNumber.trim() : '';
+        const txRef =
+          typeof parsed.txRef === 'string' ? parsed.txRef.trim() : '';
+        const meterId =
+          typeof parsed.meterId === 'string' ? parsed.meterId.trim() : '';
 
-        if (
-          !meterNumber ||
-          meterNumber === 'NOT_FOUND' ||
-          meterNumber === 'METER_NOT_FOUND'
-        ) {
+        if (isMissingMeter(meterId)) {
           sendJson(res, 404, {
-            code: 'METER_NOT_FOUND',
-            message: `Meter "${meterNumber || 'unknown'}" was not found`,
+            errorCode: 'METER_NOT_FOUND',
+            errorMessage: `Meter "${meterId || 'unknown'}" was not found`,
           });
           return;
         }
 
-        if (
-          meterNumber === 'REFUSED' ||
-          meterNumber === 'PAYMENT_REFUSED' ||
-          parsed.currency !== 'EGP'
-        ) {
-          const billerReference = `ELC-${randomUUID().slice(0, 8).toUpperCase()}`;
-          if (paymentReference) {
-            payments.set(paymentReference, {
-              status: 'FAILED',
-              billerReference,
-              paymentReference,
-              code: 'PAYMENT_REFUSED',
-              message: 'Payment refused by ElectroCo',
-            });
-          }
-          sendJson(res, 422, {
-            code: 'PAYMENT_REFUSED',
-            message: 'Payment refused by ElectroCo',
-          });
-          return;
-        }
-
-        const existing = paymentReference ? payments.get(paymentReference) : undefined;
+        const existing = txRef ? payments.get(txRef) : undefined;
         if (existing) {
-          if (existing.status === 'FAILED') {
+          if (existing.state === 'FAILED') {
             sendJson(res, 422, {
-              code: existing.code || 'PAYMENT_REFUSED',
-              message: existing.message || 'Payment refused by ElectroCo',
+              errorCode: existing.errorCode || 'PAYMENT_REFUSED',
+              errorMessage:
+                existing.errorMessage || 'Payment refused by ElectroCo',
             });
             return;
           }
           sendJson(res, 200, {
-            status: existing.status,
-            billerReference: existing.billerReference,
-            paymentReference: existing.paymentReference,
+            state: existing.state,
+            providerRef: existing.providerRef,
+            txRef: existing.txRef,
           });
           return;
         }
 
-        const billerReference = `ELC-${randomUUID().slice(0, 8).toUpperCase()}`;
+        const providerRef = newProviderRef();
+        if (
+          isRefusedMeter(meterId) ||
+          parsed.currencyCode !== CURRENCY_CODE ||
+          !Number.isSafeInteger(parsed.amountPiasters) ||
+          parsed.amountPiasters <= 0
+        ) {
+          const failure = {
+            state: 'FAILED',
+            providerRef,
+            txRef,
+            errorCode: 'PAYMENT_REFUSED',
+            errorMessage: 'Payment refused by ElectroCo',
+          };
+          if (txRef) {
+            payments.set(txRef, failure);
+          }
+          sendJson(res, 422, {
+            errorCode: failure.errorCode,
+            errorMessage: failure.errorMessage,
+          });
+          return;
+        }
+
         const record = {
-          status: 'COMPLETED',
-          billerReference,
-          paymentReference,
+          state: 'COMPLETED',
+          providerRef,
+          txRef,
         };
-        if (paymentReference) {
-          payments.set(paymentReference, record);
+        if (txRef) {
+          payments.set(txRef, record);
         }
-
         sendJson(res, 200, record);
         return;
       }
 
+      await sleep(getDelayMs());
       const statusMatch = /^\/payments\/([^/]+)\/status$/.exec(urlPath);
-      if (req.method === 'GET' && statusMatch) {
-        await sleep(getDelayMs());
-        const paymentReference = decodeURIComponent(statusMatch[1]);
-        const record = payments.get(paymentReference);
-        if (!record) {
-          sendJson(res, 404, {
-            code: 'PAYMENT_NOT_FOUND',
-            message: `Payment "${paymentReference}" was not found`,
-          });
-          return;
-        }
-        sendJson(res, 200, record);
+      const txRef = decodeURIComponent(statusMatch[1]);
+      const record = payments.get(txRef);
+      if (!record) {
+        sendJson(res, 404, {
+          errorCode: 'PAYMENT_NOT_FOUND',
+          errorMessage: `Payment "${txRef}" was not found`,
+        });
         return;
       }
-
-      sendJson(res, 404, {
-        code: 'NOT_FOUND',
-        message: 'Route not found',
+      sendJson(res, 200, {
+        state: record.state,
+        providerRef: record.providerRef,
+        txRef: record.txRef,
       });
     } catch (error) {
       sendJson(res, 500, {
-        code: 'INTERNAL_ERROR',
-        message: error instanceof Error ? error.message : 'Internal server error',
+        errorCode: 'INTERNAL_ERROR',
+        errorMessage:
+          error instanceof Error ? error.message : 'Internal server error',
       });
     }
   });
@@ -210,7 +276,7 @@ if (require.main === module) {
   const port = parsePositiveInt(process.env.ELECTROCO_PORT, 4001);
   const { server } = createElectroCoServer();
   server.listen(port, () => {
-    console.info(`ElectroCo mock server listening on port ${port}`);
+    console.info(`ElectroCo v2 mock server listening on port ${port}`);
   });
 }
 
