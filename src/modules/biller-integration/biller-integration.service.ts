@@ -1,0 +1,116 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { BillerProtocol } from '@prisma/client';
+import { DomainError } from '../../shared/domain-error';
+import { CONFIGURATION_KEYS, ConfigurationService } from '../configuration';
+import type {
+  BillerFacadeInquireInput,
+  BillerFacadePayInput,
+  BillerFacadeQueryStatusInput,
+  BillerInquireResult,
+  BillerPayResult,
+  BillerQueryStatusResult,
+} from './biller-adapter.interface';
+import { BillerAdapterFactory } from './biller-adapter.factory';
+
+@Injectable()
+export class BillerIntegration {
+  constructor(
+    private readonly configuration: ConfigurationService,
+    private readonly adapterFactory: BillerAdapterFactory,
+  ) {}
+
+  async inquire(
+    input: BillerFacadeInquireInput,
+  ): Promise<BillerInquireResult> {
+    const adapter = this.adapterFactory.getAdapter(input.protocol);
+    const timeoutMs = await this.getTimeoutMs();
+    const baseUrl = this.resolveBaseUrl(input.protocol, input.baseUrl);
+
+    return adapter.inquire({
+      billInput: input.billInput,
+      baseUrl,
+      timeoutMs,
+    });
+  }
+
+  async pay(input: BillerFacadePayInput): Promise<BillerPayResult> {
+    const adapter = this.adapterFactory.getAdapter(input.protocol);
+    const timeoutMs = await this.getTimeoutMs();
+    const baseUrl = this.resolveBaseUrl(input.protocol, input.baseUrl);
+
+    return adapter.pay({
+      paymentReference: input.paymentReference,
+      billInput: input.billInput,
+      amount: input.amount,
+      currency: input.currency,
+      baseUrl,
+      timeoutMs,
+      ...(input.callbackUrl !== undefined
+        ? { callbackUrl: input.callbackUrl }
+        : {}),
+    });
+  }
+
+  async queryStatus(
+    input: BillerFacadeQueryStatusInput,
+  ): Promise<BillerQueryStatusResult> {
+    const adapter = this.adapterFactory.getAdapter(input.protocol);
+    const timeoutMs = await this.getTimeoutMs();
+    const baseUrl = this.resolveBaseUrl(input.protocol, input.baseUrl);
+
+    return adapter.queryStatus({
+      paymentReference: input.paymentReference,
+      baseUrl,
+      timeoutMs,
+    });
+  }
+
+  private async getTimeoutMs(): Promise<number> {
+    const timeoutSeconds = await this.configuration.getDuration(
+      CONFIGURATION_KEYS.biller.timeoutSeconds,
+    );
+    if (timeoutSeconds < 1) {
+      throw new DomainError(
+        'CONFIGURATION_INVALID_TIMEOUT',
+        'Biller timeout must be a positive whole number of seconds',
+        HttpStatus.BAD_REQUEST,
+        { key: CONFIGURATION_KEYS.biller.timeoutSeconds },
+      );
+    }
+    return timeoutSeconds * 1_000;
+  }
+
+  private resolveBaseUrl(
+    protocol: BillerProtocol,
+    explicitBaseUrl?: string,
+  ): string {
+    if (explicitBaseUrl !== undefined && explicitBaseUrl.trim().length > 0) {
+      return explicitBaseUrl.trim();
+    }
+
+    switch (protocol) {
+      case BillerProtocol.REST_JSON:
+        return (
+          process.env.ELECTROCO_BASE_URL?.trim() ||
+          `http://127.0.0.1:${process.env.ELECTROCO_PORT?.trim() || '4001'}`
+        );
+      case BillerProtocol.SOAP_XML:
+        return (
+          process.env.AQUACO_BASE_URL?.trim() ||
+          `http://127.0.0.1:${process.env.AQUACO_PORT?.trim() || '4002'}`
+        );
+      case BillerProtocol.REST_JSON_ASYNC:
+        return (
+          process.env.TOPUPNET_BASE_URL?.trim() ||
+          `http://127.0.0.1:${process.env.TOPUPNET_PORT?.trim() || '4003'}`
+        );
+      default:
+        throw new DomainError(
+          'UNSUPPORTED_BILLER_PROTOCOL',
+          `No default baseUrl is configured for protocol "${protocol}"`,
+          HttpStatus.BAD_REQUEST,
+          { protocol },
+        );
+    }
+  }
+}
