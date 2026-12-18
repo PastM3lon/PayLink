@@ -345,6 +345,7 @@ describe('TopUpNet Hard Case #6 (MySQL + real TopUpNet mock)', () => {
       [CONFIGURATION_KEYS.velocity.windowSeconds, '60'],
       [CONFIGURATION_KEYS.velocity.blockMinutes, '10'],
       [CONFIGURATION_KEYS.biller.timeoutSeconds, '10'],
+      [CONFIGURATION_KEYS.biller.topUpNetTransportTimeoutSeconds, '60'],
       [CONFIGURATION_KEYS.fees.electricityFixed, '2.50'],
       [CONFIGURATION_KEYS.fees.waterFixed, '2.50'],
       [CONFIGURATION_KEYS.fees.mobileRatePercent, '1.5'],
