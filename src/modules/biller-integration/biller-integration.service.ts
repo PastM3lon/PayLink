@@ -3,6 +3,7 @@ import { BillerProtocol } from '@prisma/client';
 import { DomainError } from '../../shared/domain-error';
 import { CONFIGURATION_KEYS, ConfigurationService } from '../configuration';
 import type {
+  BillerAdapter,
   BillerFacadeInquireInput,
   BillerFacadePayInput,
   BillerFacadeQueryStatusInput,
@@ -22,7 +23,7 @@ export class BillerIntegration {
   async inquire(
     input: BillerFacadeInquireInput,
   ): Promise<BillerInquireResult> {
-    const adapter = this.adapterFactory.getAdapter(input.protocol);
+    const adapter = this.getAdapter(input.protocol, input.billerName);
     const timeoutMs = await this.getTimeoutMs();
     const baseUrl = this.resolveBaseUrl(input.protocol, input.baseUrl);
 
@@ -34,8 +35,12 @@ export class BillerIntegration {
   }
 
   async pay(input: BillerFacadePayInput): Promise<BillerPayResult> {
-    const adapter = this.adapterFactory.getAdapter(input.protocol);
-    const timeoutMs = await this.getTimeoutMs();
+    const adapter = this.getAdapter(input.protocol, input.billerName);
+    const timeoutKey =
+      input.protocol === BillerProtocol.REST_JSON_ASYNC
+        ? CONFIGURATION_KEYS.biller.topUpNetTransportTimeoutSeconds
+        : CONFIGURATION_KEYS.biller.timeoutSeconds;
+    const timeoutMs = await this.getTimeoutMs(timeoutKey);
     const baseUrl = this.resolveBaseUrl(input.protocol, input.baseUrl);
 
     return adapter.pay({
@@ -54,7 +59,7 @@ export class BillerIntegration {
   async queryStatus(
     input: BillerFacadeQueryStatusInput,
   ): Promise<BillerQueryStatusResult> {
-    const adapter = this.adapterFactory.getAdapter(input.protocol);
+    const adapter = this.getAdapter(input.protocol, input.billerName);
     const timeoutMs = await this.getTimeoutMs();
     const baseUrl = this.resolveBaseUrl(input.protocol, input.baseUrl);
 
@@ -65,16 +70,26 @@ export class BillerIntegration {
     });
   }
 
-  private async getTimeoutMs(): Promise<number> {
-    const timeoutSeconds = await this.configuration.getDuration(
-      CONFIGURATION_KEYS.biller.timeoutSeconds,
-    );
+  private getAdapter(
+    protocol: BillerProtocol,
+    billerName?: string,
+  ): BillerAdapter {
+    if (billerName?.trim()) {
+      return this.adapterFactory.getAdapter(protocol, billerName);
+    }
+    return this.adapterFactory.getAdapter(protocol);
+  }
+
+  private async getTimeoutMs(
+    key: string = CONFIGURATION_KEYS.biller.timeoutSeconds,
+  ): Promise<number> {
+    const timeoutSeconds = await this.configuration.getDuration(key);
     if (timeoutSeconds < 1) {
       throw new DomainError(
         'CONFIGURATION_INVALID_TIMEOUT',
         'Biller timeout must be a positive whole number of seconds',
         HttpStatus.BAD_REQUEST,
-        { key: CONFIGURATION_KEYS.biller.timeoutSeconds },
+        { key },
       );
     }
     return timeoutSeconds * 1_000;

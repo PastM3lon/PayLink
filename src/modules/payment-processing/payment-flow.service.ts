@@ -501,6 +501,10 @@ export class PaymentFlowService {
       return toPaymentView(payment);
     }
 
+    if (context.isAsynchronous) {
+      return toPaymentView(await this.getPaymentById(context.payment.id));
+    }
+
     await this.markUnknown(context.payment.id, now);
     return toPaymentView(await this.getPaymentById(context.payment.id));
   }
@@ -508,17 +512,27 @@ export class PaymentFlowService {
   private async callGateway(
     context: CreatedPaymentContext,
   ): Promise<BillerGatewayOutcome> {
+    const request = {
+      paymentReference: context.payment.reference,
+      billerServiceId: context.payment.billerServiceId,
+      amount: context.payment.amount.toString(),
+      billInput: context.payment.billInput,
+    };
+
+    if (context.isAsynchronous) {
+      try {
+        return await this.gateway.pay(request);
+      } catch {
+        return { outcome: 'unclear' };
+      }
+    }
+
     const timeoutSeconds = await this.configuration.getDuration(
       CONFIGURATION_KEYS.biller.timeoutSeconds,
     );
     try {
       return await withTimeout(
-        this.gateway.pay({
-          paymentReference: context.payment.reference,
-          billerServiceId: context.payment.billerServiceId,
-          amount: context.payment.amount.toString(),
-          billInput: context.payment.billInput,
-        }),
+        this.gateway.pay(request),
         timeoutSeconds * 1_000,
       );
     } catch {

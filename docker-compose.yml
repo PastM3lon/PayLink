@@ -30,6 +30,47 @@ services:
       timeout: 5s
       retries: 20
 
+  electroco-mock:
+    image: node:24-alpine
+    working_dir: /workspace
+    volumes:
+      - ./mock-billers:/workspace/mock-billers:ro
+    command: ["node", "mock-billers/electroco.js"]
+    ports:
+      - "127.0.0.1:${ELECTROCO_MOCK_PORT:-4001}:4001"
+    environment:
+      ELECTROCO_PORT: 4001
+      ELECTROCO_DELAY_MS: ${ELECTROCO_DELAY_MS:-0}
+      ELECTROCO_V2_SIGNING_SECRET: ${ELECTROCO_V2_SIGNING_SECRET:-electroco-v2-local-dev-secret}
+
+  aquaco-mock:
+    image: node:24-alpine
+    working_dir: /workspace
+    volumes:
+      - ./mock-billers:/workspace/mock-billers:ro
+    command: ["node", "mock-billers/aquaco.js"]
+    ports:
+      - "127.0.0.1:${AQUACO_MOCK_PORT:-4002}:4002"
+    environment:
+      AQUACO_PORT: 4002
+      AQUACO_MIN_DELAY_MS: ${AQUACO_MIN_DELAY_MS:-2000}
+      AQUACO_MAX_DELAY_MS: ${AQUACO_MAX_DELAY_MS:-4000}
+      AQUACO_ERROR_CODE: ${AQUACO_ERROR_CODE:-}
+
+  topupnet-mock:
+    image: node:24-alpine
+    working_dir: /workspace
+    volumes:
+      - ./mock-billers:/workspace/mock-billers:ro
+    command: ["node", "mock-billers/topupnet.js"]
+    ports:
+      - "127.0.0.1:${TOPUPNET_MOCK_PORT:-4003}:4003"
+    environment:
+      TOPUPNET_PORT: 4003
+      TOPUPNET_CALLBACK_DELAY_MS: ${TOPUPNET_CALLBACK_DELAY_MS:-1500}
+      TOPUPNET_CALLBACK_OUTCOME: ${TOPUPNET_CALLBACK_OUTCOME:-COMPLETED}
+      TOPUPNET_DUPLICATE_CALLBACK: ${TOPUPNET_DUPLICATE_CALLBACK:-false}
+
   migrate:
     build:
       context: .
@@ -62,6 +103,11 @@ services:
       PORT: 3000
       DATABASE_URL: mysql://${MYSQL_USER:-paylink}:${MYSQL_PASSWORD:-paylinkpass}@db:3306/${MYSQL_DATABASE:-paylink}
       REDIS_URL: redis://redis:6379
+      ELECTROCO_BASE_URL: http://electroco-mock:4001
+      AQUACO_BASE_URL: http://aquaco-mock:4002
+      TOPUPNET_BASE_URL: http://topupnet-mock:4003
+      TOPUPNET_CALLBACK_URL: http://app:3000/callbacks/topupnet
+      ELECTROCO_V2_SIGNING_SECRET: ${ELECTROCO_V2_SIGNING_SECRET:-electroco-v2-local-dev-secret}
     depends_on:
       db:
         condition: service_healthy

@@ -534,7 +534,13 @@ describe('Biller Integration Adapters, Factory, and Facade', () => {
       };
 
       const configuration = {
-        getDuration: jest.fn().mockResolvedValue(10),
+        getDuration: jest.fn((key: string) =>
+          Promise.resolve(
+            key === CONFIGURATION_KEYS.biller.topUpNetTransportTimeoutSeconds
+              ? 60
+              : 10,
+          ),
+        ),
       } as unknown as ConfigurationService;
 
       const factory = {
@@ -573,6 +579,40 @@ describe('Biller Integration Adapters, Factory, and Facade', () => {
         currency: 'EGP',
         baseUrl: 'http://electroco.local',
         timeoutMs: 10_000,
+      });
+
+      await facade.pay({
+        protocol: BillerProtocol.SOAP_XML,
+        paymentReference: 'PAY-2',
+        billInput: { accountNumber: 'AQUA-1' },
+        amount: new Decimal('350.00'),
+        currency: 'EGP',
+        baseUrl: 'http://aquaco.local',
+      });
+      expect(mockAdapter.pay).toHaveBeenLastCalledWith({
+        paymentReference: 'PAY-2',
+        billInput: { accountNumber: 'AQUA-1' },
+        amount: new Decimal('350.00'),
+        currency: 'EGP',
+        baseUrl: 'http://aquaco.local',
+        timeoutMs: 10_000,
+      });
+
+      await facade.pay({
+        protocol: BillerProtocol.REST_JSON_ASYNC,
+        paymentReference: 'PAY-TOP-1',
+        billInput: { phoneNumber: '01012345678' },
+        amount: new Decimal('50.00'),
+        currency: 'EGP',
+        baseUrl: 'http://topupnet.local',
+      });
+      expect(mockAdapter.pay).toHaveBeenLastCalledWith({
+        paymentReference: 'PAY-TOP-1',
+        billInput: { phoneNumber: '01012345678' },
+        amount: new Decimal('50.00'),
+        currency: 'EGP',
+        baseUrl: 'http://topupnet.local',
+        timeoutMs: 60_000,
       });
 
       await facade.queryStatus({
@@ -909,5 +949,63 @@ describe('TopUpNetCallbackService', () => {
     expect(secondResult.applied).toBe(false);
     expect(secondResult.outcome).toBe('IGNORED');
     expect(secondResult.ignoreReason).toBe('Duplicate eventId');
+  });
+
+  it('serializes concurrent callbacks with the same eventId', async () => {
+    let callbackSaved = false;
+    let processCalls = 0;
+    let callbackLogCount = 0;
+    let signalProcessingStarted!: () => void;
+    let releaseFirstCallback!: () => void;
+    const processingStarted = new Promise<void>((resolve) => {
+      signalProcessingStarted = resolve;
+    });
+    const firstCallbackGate = new Promise<void>((resolve) => {
+      releaseFirstCallback = resolve;
+    });
+
+    mockPrisma.billerCallback.findFirst.mockImplementation(async () =>
+      callbackSaved
+        ? {
+            id: 'callback-1',
+            paymentId: 'payment-1',
+            paymentReference: 'PAY-TOP-1',
+            result: 'evt-123',
+          }
+        : null,
+    );
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-1',
+      reference: 'PAY-TOP-1',
+      state: 'SENT_TO_BILLER',
+    });
+    mockPaymentFlow.processBillerCallback.mockImplementation(async () => {
+      processCalls += 1;
+      signalProcessingStarted();
+      await firstCallbackGate;
+      return { applied: true, paymentState: 'COMPLETED' };
+    });
+    mockPrisma.billerCallback.create.mockImplementation(async () => {
+      callbackSaved = true;
+      callbackLogCount += 1;
+      return { id: `callback-${callbackLogCount}` };
+    });
+
+    const first = service.handleCallback(baseDto, now);
+    await processingStarted;
+
+    const duplicate = service.handleCallback(baseDto, now);
+    releaseFirstCallback();
+
+    const [firstResult, duplicateResult] = await Promise.all([
+      first,
+      duplicate,
+    ]);
+
+    expect(firstResult.outcome).toBe('APPLIED');
+    expect(duplicateResult.outcome).toBe('IGNORED');
+    expect(duplicateResult.ignoreReason).toBe('Duplicate eventId');
+    expect(processCalls).toBe(1);
+    expect(callbackLogCount).toBe(2);
   });
 });

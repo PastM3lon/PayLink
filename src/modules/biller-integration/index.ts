@@ -3,6 +3,7 @@ export { BillerGatewayAdapter } from './biller-gateway.adapter';
 export { BillerIntegration } from './biller-integration.service';
 export { BillerAdapterFactory } from './biller-adapter.factory';
 export { ElectroCoAdapter } from './electroco.adapter';
+export { GasCoAdapter } from './gasco.adapter';
 export { AquaCoAdapter } from './aquaco.adapter';
 export { TopUpNetAdapter } from './topupnet.adapter';
 export { TopUpNetCallbackController } from './topupnet-callback.controller';

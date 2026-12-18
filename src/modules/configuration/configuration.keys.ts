@@ -28,6 +28,7 @@ export const CONFIGURATION_KEYS = {
   },
   biller: {
     timeoutSeconds: 'biller.timeout_seconds',
+    topUpNetTransportTimeoutSeconds: 'biller.topupnet_transport_timeout_seconds',
   },
   payment: {
     unknownRetryDelaysMinutes: 'payment.unknown_retry_delays_minutes',

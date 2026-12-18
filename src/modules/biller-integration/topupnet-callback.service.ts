@@ -15,6 +15,12 @@ export interface CallbackLogResult {
 
 @Injectable()
 export class TopUpNetCallbackService {
+  // Serialize same-process redeliveries until the first callback is persisted.
+  private readonly callbacksInFlight = new Map<
+    string,
+    Promise<CallbackLogResult>
+  >();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly paymentFlow: PaymentFlowService,
@@ -23,6 +29,27 @@ export class TopUpNetCallbackService {
   async handleCallback(
     dto: TopUpNetCallbackDto,
     now: Date = new Date(),
+  ): Promise<CallbackLogResult> {
+    const inFlight = this.callbacksInFlight.get(dto.eventId);
+    if (inFlight) {
+      await inFlight;
+      return this.processCallback(dto, now);
+    }
+
+    const processing = this.processCallback(dto, now);
+    this.callbacksInFlight.set(dto.eventId, processing);
+    try {
+      return await processing;
+    } finally {
+      if (this.callbacksInFlight.get(dto.eventId) === processing) {
+        this.callbacksInFlight.delete(dto.eventId);
+      }
+    }
+  }
+
+  private async processCallback(
+    dto: TopUpNetCallbackDto,
+    now: Date,
   ): Promise<CallbackLogResult> {
     // 1. Check for duplicate eventId (idempotency)
     const existingByEventId = await this.prisma.billerCallback.findFirst({
