@@ -63,6 +63,7 @@
       "src/modules/fraud/rules/velocity.rule.ts",
       "src/modules/fees/**/*.ts",
       "src/modules/payment-processing/**/*state-machine*.ts",
+      "src/modules/reconciliation/**/*.ts",
       "!**/*.spec.ts"
     ],
     "coverageDirectory": "<rootDir>/docs/evidence/domain-coverage",
