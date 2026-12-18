@@ -636,6 +636,50 @@
       <td>Accepted, passed requirements and tests</td>
     </tr>
     <tr>
+      <td>12/17/2026</td>
+      <td>Menna Usama</td>
+      <td>Architecture (broker)</td>
+      <td>Claude Sonnet 5.5</td>
+      <td>
+        You are a senior backend architect advising a student team working on a NestJS + MySQL payment backend
+        Project: PayLink is a payment backend that sends SMS notifications after each payment result.
+        The SMS provider may become unavailable. Failed SMS notifications must be retried three times after configurable delays of 1, 5, and 15 minutes. After the final attempt, the notification must be marked as UNDELIVERED without affecting the payment.
+        Currently, retry delays are handled inside the API process, meaning pending retries are lost whenever the API restarts.
+        I need you to analyze this problem and recommend a suitable architecture for handling asynchronous notifications reliably. Explain the relevant concepts, identify and compare the possible approaches, and justify your recommendation based on the project's requirements.
+        The solution must support configurable retry delays, preserve pending retries across API restarts, and ensure that notification failures never affect payment operations.
+        Consider the following constraints:
+        * The assignment requires using a message broker or event bus.
+        * The system must run using Docker Compose.
+        * The team has approximately two days to implement the solution.
+        * The implementation should remain simple enough for a student team to understand and maintain.
+        If a suitable solution is identified, provide its implementation, including the necessary components and tests using a real Redis instance if Redis is part of the proposed solution.
+        The output should include an explanation of the problem, a comparison of the relevant approaches, a justified recommendation, and the implementation and testing results. 
+      </td>
+      <td>
+        Compared an in-process event emitter, RabbitMQ, and Redis with BullMQ, and recommended Redis + BullMQ. It was implemented with a separate worker container and tested against a real Redis instance.
+      </td>
+      <td>Accepted: Redis + BullMQ was selected because it supports configurable delayed retries and preserves pending jobs across API restarts. RabbitMQ and the in-process event emitter were rejected based on the comparison and the project's time and reliability requirements. The implementation and tests passed, and Docker Compose showed the worker consuming the queue.</td>
+    </tr>
+    <tr>
+      <td>12/17/2026</td>
+      <td>Menna Usama</td>
+      <td>Documentation (ADRs)</td>
+      <td>Claude Sonnet 5.5</td>
+      <td>
+        You are a software architect responsible for documenting architectural decisions through Architecture Decision Records (ADRs) for a student project.
+        Project: PayLink is a NestJS payment backend currently implemented as a modular monolith using MySQL with 22 tables. It also uses Redis with BullMQ and a separate notifications worker. Module communication includes an in-process event publisher.
+        The assignment requires documenting the main architectural decisions, including architecture style, module communication, and data ownership. Each ADR must compare at least two alternatives and explain the trade-offs behind the selected decision.
+        I need you to examine the existing project architecture and produce the required ADRs, along with a quality analysis covering performance, availability, and modifiability.
+        Base your analysis on the actual implementation and existing code. Do not assume that proposed features are already implemented. Mark anything that cannot be confirmed with a TODO, and clearly identify the weaknesses, limitations, and risks of the current architecture.
+        Pay particular attention to how critical payment operations are handled compared with side effects such as SMS notifications. Analyze whether the current communication approach is appropriate for each case, and explain any risks that may result from it.
+        The output should consist of separate Markdown files, with one ADR per architectural decision containing context, alternatives, decision, and consequences, plus one separate quality analysis page. Include justified recommendations for possible improvements, while clearly distinguishing existing implementation from suggested changes.
+      </td>
+      <td>
+        Produced four ADRs, a quality analysis page, and a pipeline description based on the implemented architecture. The analysis documented the hybrid communication approach, identified weaknesses and risks, and used TODO markers for details that could not be confirmed.
+      </td>
+      <td>Fixed: ADR-003 initially stated that the database had 24 tables. After checking the schema, the count was corrected to 22. The 100 payments/second target was also documented as not measured rather than presented as a verified result. The corrected documentation was accepted.</td>
+    </tr>
+    <tr>
       <td>12/18/2026</td>
       <td>Omar AbdulAziz</td>
       <td>Fees configuration, module move, and pattern catalogue</td>
