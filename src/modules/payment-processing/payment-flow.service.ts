@@ -608,7 +608,7 @@ export class PaymentFlowService {
       await applyPaymentTransition(
         tx,
         payment.id,
-        PaymentState.SENT_TO_BILLER,
+        payment.state,
         'fail',
         now,
         reason,
@@ -670,6 +670,49 @@ export class PaymentFlowService {
     }
 
     return { applied: false, paymentState: payment.state };
+  }
+
+  /**
+   * Applies a biller status-query result to an UNKNOWN payment.
+   * PENDING/UNKNOWN answers leave the hold in place; only a final answer
+   * completes or refunds the payment.
+   */
+  async resolveStatusQuery(
+    paymentReference: string,
+    status: 'COMPLETED' | 'FAILED' | 'PENDING' | 'UNKNOWN',
+    reason: string | undefined,
+    now: Date,
+  ): Promise<{ applied: boolean; paymentState: PaymentState }> {
+    const payment = await this.prisma.payment.findUnique({
+      where: { reference: paymentReference },
+    });
+    if (!payment) {
+      throw new DomainError(
+        'PAYMENT_NOT_FOUND',
+        'Payment was not found',
+        HttpStatus.NOT_FOUND,
+        { paymentReference },
+      );
+    }
+    if (payment.state !== PaymentState.UNKNOWN) {
+      return { applied: false, paymentState: payment.state };
+    }
+
+    if (status === 'COMPLETED') {
+      await this.completePayment(payment.id, now);
+      return { applied: true, paymentState: PaymentState.COMPLETED };
+    }
+
+    if (status === 'FAILED') {
+      await this.failAndRefundByReference(
+        paymentReference,
+        reason ?? 'Biller refused the payment',
+        now,
+      );
+      return { applied: true, paymentState: PaymentState.REFUNDED };
+    }
+
+    return { applied: false, paymentState: PaymentState.UNKNOWN };
   }
 
   private async failAndRefund(
