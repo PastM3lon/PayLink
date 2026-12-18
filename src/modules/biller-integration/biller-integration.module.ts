@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigurationModule } from '../configuration';
+import { PaymentProcessingModule } from '../payment-processing';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { AquaCoAdapter } from './aquaco.adapter';
 import { BillerAdapterFactory } from './biller-adapter.factory';
@@ -10,7 +11,7 @@ import { TopUpNetCallbackController } from './topupnet-callback.controller';
 import { TopUpNetCallbackService } from './topupnet-callback.service';
 
 @Module({
-  imports: [ConfigurationModule, PrismaModule],
+  imports: [ConfigurationModule, PaymentProcessingModule, PrismaModule],
   providers: [
     ElectroCoAdapter,
     AquaCoAdapter,
