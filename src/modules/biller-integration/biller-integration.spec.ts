@@ -950,4 +950,62 @@ describe('TopUpNetCallbackService', () => {
     expect(secondResult.outcome).toBe('IGNORED');
     expect(secondResult.ignoreReason).toBe('Duplicate eventId');
   });
+
+  it('serializes concurrent callbacks with the same eventId', async () => {
+    let callbackSaved = false;
+    let processCalls = 0;
+    let callbackLogCount = 0;
+    let signalProcessingStarted!: () => void;
+    let releaseFirstCallback!: () => void;
+    const processingStarted = new Promise<void>((resolve) => {
+      signalProcessingStarted = resolve;
+    });
+    const firstCallbackGate = new Promise<void>((resolve) => {
+      releaseFirstCallback = resolve;
+    });
+
+    mockPrisma.billerCallback.findFirst.mockImplementation(async () =>
+      callbackSaved
+        ? {
+            id: 'callback-1',
+            paymentId: 'payment-1',
+            paymentReference: 'PAY-TOP-1',
+            result: 'evt-123',
+          }
+        : null,
+    );
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-1',
+      reference: 'PAY-TOP-1',
+      state: 'SENT_TO_BILLER',
+    });
+    mockPaymentFlow.processBillerCallback.mockImplementation(async () => {
+      processCalls += 1;
+      signalProcessingStarted();
+      await firstCallbackGate;
+      return { applied: true, paymentState: 'COMPLETED' };
+    });
+    mockPrisma.billerCallback.create.mockImplementation(async () => {
+      callbackSaved = true;
+      callbackLogCount += 1;
+      return { id: `callback-${callbackLogCount}` };
+    });
+
+    const first = service.handleCallback(baseDto, now);
+    await processingStarted;
+
+    const duplicate = service.handleCallback(baseDto, now);
+    releaseFirstCallback();
+
+    const [firstResult, duplicateResult] = await Promise.all([
+      first,
+      duplicate,
+    ]);
+
+    expect(firstResult.outcome).toBe('APPLIED');
+    expect(duplicateResult.outcome).toBe('IGNORED');
+    expect(duplicateResult.ignoreReason).toBe('Duplicate eventId');
+    expect(processCalls).toBe(1);
+    expect(callbackLogCount).toBe(2);
+  });
 });
