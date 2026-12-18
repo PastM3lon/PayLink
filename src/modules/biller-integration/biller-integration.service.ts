@@ -3,6 +3,7 @@ import { BillerProtocol } from '@prisma/client';
 import { DomainError } from '../../shared/domain-error';
 import { CONFIGURATION_KEYS, ConfigurationService } from '../configuration';
 import type {
+  BillerAdapter,
   BillerFacadeInquireInput,
   BillerFacadePayInput,
   BillerFacadeQueryStatusInput,
@@ -22,7 +23,7 @@ export class BillerIntegration {
   async inquire(
     input: BillerFacadeInquireInput,
   ): Promise<BillerInquireResult> {
-    const adapter = this.adapterFactory.getAdapter(input.protocol);
+    const adapter = this.getAdapter(input.protocol, input.billerName);
     const timeoutMs = await this.getTimeoutMs();
     const baseUrl = this.resolveBaseUrl(input.protocol, input.baseUrl);
 
@@ -34,7 +35,7 @@ export class BillerIntegration {
   }
 
   async pay(input: BillerFacadePayInput): Promise<BillerPayResult> {
-    const adapter = this.adapterFactory.getAdapter(input.protocol);
+    const adapter = this.getAdapter(input.protocol, input.billerName);
     const timeoutMs = await this.getTimeoutMs();
     const baseUrl = this.resolveBaseUrl(input.protocol, input.baseUrl);
 
@@ -54,7 +55,7 @@ export class BillerIntegration {
   async queryStatus(
     input: BillerFacadeQueryStatusInput,
   ): Promise<BillerQueryStatusResult> {
-    const adapter = this.adapterFactory.getAdapter(input.protocol);
+    const adapter = this.getAdapter(input.protocol, input.billerName);
     const timeoutMs = await this.getTimeoutMs();
     const baseUrl = this.resolveBaseUrl(input.protocol, input.baseUrl);
 
@@ -63,6 +64,16 @@ export class BillerIntegration {
       baseUrl,
       timeoutMs,
     });
+  }
+
+  private getAdapter(
+    protocol: BillerProtocol,
+    billerName?: string,
+  ): BillerAdapter {
+    if (billerName?.trim()) {
+      return this.adapterFactory.getAdapter(protocol, billerName);
+    }
+    return this.adapterFactory.getAdapter(protocol);
   }
 
   private async getTimeoutMs(): Promise<number> {
