@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { BillerProtocol } from '@prisma/client';
 import { DomainError } from '../../shared/domain-error';
 import { AquaCoAdapter } from './aquaco.adapter';
@@ -18,7 +18,7 @@ export class BillerAdapterFactory {
     electroCoAdapter: ElectroCoAdapter,
     aquaCoAdapter: AquaCoAdapter,
     topUpNetAdapter: TopUpNetAdapter,
-    gasCoAdapter?: GasCoAdapter,
+    @Optional() gasCoAdapter?: GasCoAdapter,
   ) {
     this.adaptersByProtocol = {
       [BillerProtocol.REST_JSON]: electroCoAdapter,
