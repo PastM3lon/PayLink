@@ -17,7 +17,7 @@ checks, so the integration tests run against real infrastructure.
 | Build | `npm run build` (generates the Prisma client and compiles TypeScript) |
 | Test | `npm test -- --runInBand`: unit and integration tests, one file at a time because they share one database |
 | Coverage (domain logic) | `npm run test:coverage:domain` |
-| Upload coverage report | Intended to save the current coverage summary as the `domain-coverage` artifact |
+| Upload coverage report | Uploads `docs/evidence/domain-coverage` as the `domain-coverage` artifact (`if: always()`, 14-day retention) |
 | Build Docker image | Builds the image to prove the Dockerfile works |
 
 Note: the pipeline applies migrations but does not seed. Integration tests
@@ -59,7 +59,7 @@ team machine that has Docker, because the stack is deployed locally.
 
 Manual rollback, from the project folder:
 
-```
+```bash
 docker tag paylink-app:previous paylink-app:latest
 docker compose up -d --no-build app notifications-worker
 ```
@@ -75,6 +75,11 @@ docker compose up -d --no-build app notifications-worker
 - Compose starts all three mock billers and configures the app to use them;
   integration tests exercise mock-backed biller flows. It does not start the
   Unknown-payment retry runner or a Reconciliation worker.
+
+- The Compose stack does not start the ElectroCo, AquaCo or TopUpNet mock
+  servers, the Unknown-payment retry worker, or a Reconciliation worker.
+  Mock-server scripts exist, but a full mock-backed payment flow is not
+  demonstrated by this Compose stack.
 - Payment orchestration and the biller gateway adapter are implemented and
   wired. Fee strategies are implemented. Reconciliation currently has
   comparison/service logic and tests, but no database adapter, settlement-file

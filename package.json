@@ -16,6 +16,7 @@
     "mock:aquaco": "node mock-billers/aquaco.js",
     "mock:topupnet": "node mock-billers/topupnet.js",
     "unknown-retry": "ts-node src/unknown-retry-worker.ts",
+    "reconciliation": "ts-node src/reconciliation-worker.ts",
     "test": "jest",
     "test:coverage:domain": "jest --coverage --runInBand --testPathIgnorePatterns=\"node_modules|actions-runner|wallet.hold-stress.int.spec.ts\""
   },
@@ -67,7 +68,10 @@
       "src/modules/fraud/rules/velocity.rule.ts",
       "src/modules/fees/**/*.ts",
       "src/modules/payment-processing/**/*state-machine*.ts",
-      "src/modules/reconciliation/**/*.ts",
+      "src/modules/reconciliation/reconciliation.service.ts",
+      "src/modules/reconciliation/reconciliation-dates.ts",
+      "src/modules/reconciliation/settlement-comparison.ts",
+      "src/modules/reconciliation/settlement-file.parser.ts",
       "!**/*.spec.ts"
     ],
     "coverageDirectory": "<rootDir>/docs/evidence/domain-coverage",

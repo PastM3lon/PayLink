@@ -5,6 +5,8 @@ import type {
   PaymentSource,
   ReconciliationReportToSave,
   ReconciliationStore,
+  UnknownPaymentResolver,
+  UnknownResolutionOutcome,
 } from './reconciliation.types';
 
 const fileDate = new Date('2026-12-17');
@@ -27,12 +29,33 @@ class FakeStore implements ReconciliationStore {
   }
 }
 
+class FakeResolver implements UnknownPaymentResolver {
+  readonly completed: string[] = [];
+  readonly refunded: Array<{ reference: string; reason: string }> = [];
+  outcome: UnknownResolutionOutcome = 'APPLIED';
+
+  complete(reference: string): Promise<UnknownResolutionOutcome> {
+    this.completed.push(reference);
+    return Promise.resolve(this.outcome);
+  }
+
+  refund(reference: string, reason: string): Promise<UnknownResolutionOutcome> {
+    this.refunded.push({ reference, reason });
+    return Promise.resolve(this.outcome);
+  }
+}
+
 function build(payments: PayLinkPaymentRecord[]) {
   const source: PaymentSource = {
     findForBillerOnDate: () => Promise.resolve(payments),
   };
   const store = new FakeStore();
-  return { store, service: new ReconciliationService(source, store) };
+  const resolver = new FakeResolver();
+  return {
+    store,
+    resolver,
+    service: new ReconciliationService(source, store, resolver),
+  };
 }
 
 describe('ReconciliationService', () => {
@@ -50,7 +73,7 @@ describe('ReconciliationService', () => {
       ],
     });
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       status: 'RECONCILED',
       settlementFileId: 'file-1',
       differences: [
@@ -109,5 +132,150 @@ describe('ReconciliationService', () => {
 
     expect(second).toEqual({ status: 'ALREADY_RECONCILED' });
     expect(store.saved).toHaveLength(1);
+  });
+
+  describe('Unknown payments', () => {
+    const unknown = (
+      reference: string,
+      amount: string,
+      statusQueriesExhausted = true,
+    ): PayLinkPaymentRecord => ({
+      id: `id-${reference}`,
+      reference,
+      amount: money(amount),
+      state: 'UNKNOWN',
+      statusQueriesExhausted,
+    });
+
+    it('AC-3: completes an Unknown payment the file lists as paid', async () => {
+      const { service, store, resolver } = build([unknown('REF-U', '352.50')]);
+
+      const result = await service.reconcile({
+        billerId: 'biller-1',
+        fileDate,
+        lines: [
+          { paymentReference: 'REF-U', amount: money('352.50'), status: 'PAID' },
+        ],
+      });
+
+      expect(resolver.completed).toEqual(['REF-U']);
+      expect(resolver.refunded).toEqual([]);
+      expect(result).toMatchObject({
+        status: 'RECONCILED',
+        differences: [],
+        resolutions: { completed: ['REF-U'], refunded: [] },
+      });
+      expect(store.saved[0].differences).toEqual([]);
+    });
+
+    it('AC-4: refunds an Unknown payment the file does not list', async () => {
+      const { service, resolver } = build([unknown('REF-U', '352.50')]);
+
+      const result = await service.reconcile({
+        billerId: 'biller-1',
+        fileDate,
+        lines: [],
+      });
+
+      expect(resolver.refunded).toHaveLength(1);
+      expect(resolver.refunded[0].reference).toBe('REF-U');
+      expect(result).toMatchObject({
+        resolutions: { completed: [], refunded: ['REF-U'] },
+      });
+    });
+
+    it('never refunds an Unknown payment whose status queries are not finished, but flags it', async () => {
+      const { service, resolver } = build([unknown('REF-U', '352.50', false)]);
+
+      const result = await service.reconcile({
+        billerId: 'biller-1',
+        fileDate,
+        lines: [],
+      });
+
+      expect(resolver.refunded).toEqual([]);
+      expect(resolver.completed).toEqual([]);
+      expect(result).toMatchObject({
+        differences: [
+          expect.objectContaining({
+            type: 'UNKNOWN_IN_PAYLINK',
+            paymentReference: 'REF-U',
+          }),
+        ],
+      });
+    });
+
+    it('AC-12: flags a different amount and leaves the payment Unknown', async () => {
+      const { service, resolver } = build([unknown('REF-U', '352.50')]);
+
+      const result = await service.reconcile({
+        billerId: 'biller-1',
+        fileDate,
+        lines: [
+          { paymentReference: 'REF-U', amount: money('300.00'), status: 'PAID' },
+        ],
+      });
+
+      expect(resolver.completed).toEqual([]);
+      expect(resolver.refunded).toEqual([]);
+      expect(result).toMatchObject({
+        differences: [expect.objectContaining({ type: 'AMOUNT_MISMATCH' })],
+      });
+    });
+
+    it('flags the payment for support when settling it fails', async () => {
+      const { service, resolver } = build([unknown('REF-U', '352.50')]);
+      resolver.outcome = 'ERROR';
+
+      const result = await service.reconcile({
+        billerId: 'biller-1',
+        fileDate,
+        lines: [],
+      });
+
+      expect(result).toMatchObject({
+        resolutions: { completed: [], refunded: [] },
+        differences: [expect.objectContaining({ type: 'UNKNOWN_IN_PAYLINK' })],
+      });
+    });
+
+    it('does not flag a payment that a retry or callback already settled', async () => {
+      const { service, resolver } = build([unknown('REF-U', '352.50')]);
+      resolver.outcome = 'NOT_APPLICABLE';
+
+      const result = await service.reconcile({
+        billerId: 'biller-1',
+        fileDate,
+        lines: [],
+      });
+
+      expect(result).toMatchObject({
+        differences: [],
+        resolutions: { completed: [], refunded: [] },
+      });
+    });
+  });
+
+  it('AC-5: flags a paid reference PayLink does not know and creates nothing', async () => {
+    const { service, resolver } = build([]);
+
+    const result = await service.reconcile({
+      billerId: 'biller-1',
+      fileDate,
+      lines: [
+        { paymentReference: 'REF-X', amount: money('75.00'), status: 'PAID' },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      differences: [
+        expect.objectContaining({
+          type: 'UNKNOWN_REFERENCE_IN_FILE',
+          paymentReference: 'REF-X',
+        }),
+      ],
+    });
+    expect(resolver.completed).toEqual([]);
+    expect(resolver.refunded).toEqual([]);
   });
 });
