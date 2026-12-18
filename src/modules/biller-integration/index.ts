@@ -4,6 +4,9 @@ export { BillerAdapterFactory } from './biller-adapter.factory';
 export { ElectroCoAdapter } from './electroco.adapter';
 export { AquaCoAdapter } from './aquaco.adapter';
 export { TopUpNetAdapter } from './topupnet.adapter';
+export { TopUpNetCallbackController } from './topupnet-callback.controller';
+export { TopUpNetCallbackService } from './topupnet-callback.service';
+export { TopUpNetCallbackDto, TopUpNetCallbackStatus } from './topupnet-callback.dto';
 export type {
   BillInput,
   BillerAdapter,
