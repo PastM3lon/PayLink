@@ -87,12 +87,14 @@ export interface BillerAdapter {
 
 export interface BillerFacadeInquireInput {
   protocol: BillerProtocol;
+  billerName?: string;
   billInput: BillInput;
   baseUrl?: string;
 }
 
 export interface BillerFacadePayInput {
   protocol: BillerProtocol;
+  billerName?: string;
   paymentReference: string;
   billInput: BillInput;
   amount: Decimal;
@@ -103,6 +105,7 @@ export interface BillerFacadePayInput {
 
 export interface BillerFacadeQueryStatusInput {
   protocol: BillerProtocol;
+  billerName?: string;
   paymentReference: string;
   baseUrl?: string;
 }
