@@ -1,4 +1,4 @@
-import { PaymentState } from '@prisma/client';
+import { BillerProtocol, PaymentState } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { DomainError } from '../../shared/domain-error';
 import {
@@ -131,6 +131,50 @@ function createDependencies() {
     gateway,
     publisher,
   };
+}
+
+function prepareGatewayAttempt(
+  dependencies: ReturnType<typeof createDependencies>,
+  options: {
+    protocol: BillerProtocol;
+    isAsynchronous: boolean;
+  },
+): void {
+  const { tx, fraudHold, feeCalculator, configuration } = dependencies;
+  tx.idempotencyRecord.findUnique.mockResolvedValue(null);
+  tx.billerService.findUnique.mockResolvedValue({
+    id: BILLER_SERVICE_ID,
+    name: 'Electricity',
+    active: true,
+    feeType: 'FIXED',
+    minAmount: new Decimal('5'),
+    maxAmount: new Decimal('10000'),
+    biller: {
+      id: BILLER_ID,
+      name: options.isAsynchronous ? 'TopUpNet' : 'ElectroCo',
+      active: true,
+      supportsLiveInquiry: false,
+      isAsynchronous: options.isAsynchronous,
+      protocol: options.protocol,
+    },
+  });
+  tx.payment.create.mockResolvedValue(payment());
+  tx.idempotencyRecord.create.mockResolvedValue({});
+  feeCalculator.calculate.mockReturnValue({
+    billAmount: new Decimal('100'),
+    fee: new Decimal('2.50'),
+    total: new Decimal('102.50'),
+  });
+  fraudHold.evaluateAndPlaceHold.mockResolvedValue({
+    status: 'held',
+    fraud: { passed: true },
+    hold: { ok: true, holdId: HOLD_ID },
+  });
+  tx.payment.findUnique.mockResolvedValue(
+    payment({ state: PaymentState.SENT_TO_BILLER }),
+  );
+  tx.payment.updateMany.mockResolvedValue({ count: 1 });
+  configuration.getDuration.mockResolvedValue(10);
 }
 
 describe('PaymentFlowService', () => {
@@ -415,6 +459,131 @@ describe('PaymentFlowService', () => {
       service.createPayment(input(), CUSTOMER_ID, 'key', NOW),
     ).resolves.toMatchObject({ state: PaymentState.SENT_TO_BILLER });
   });
+
+  it('keeps a slow asynchronous response SENT_TO_BILLER with the hold and no failure event', async () => {
+    const dependencies = createDependencies();
+    const { service, tx, gateway, wallet, publisher } = dependencies;
+    prepareGatewayAttempt(dependencies, {
+      protocol: BillerProtocol.REST_JSON_ASYNC,
+      isAsynchronous: true,
+    });
+    gateway.pay.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => resolve({ outcome: 'accepted' }), 12_000);
+        }),
+    );
+
+    jest.useFakeTimers();
+    try {
+      const paymentPromise = service.createPayment(
+        input(),
+        CUSTOMER_ID,
+        'key',
+        NOW,
+      );
+      await jest.advanceTimersByTimeAsync(0);
+      expect(gateway.pay).toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(12_000);
+
+      await expect(paymentPromise).resolves.toMatchObject({
+        state: PaymentState.SENT_TO_BILLER,
+      });
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+
+    expect(wallet.confirmHold).not.toHaveBeenCalled();
+    expect(wallet.releaseHold).not.toHaveBeenCalled();
+    expect(tx.paymentTransition.create).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ toState: PaymentState.UNKNOWN }),
+      }),
+    );
+    expect(publisher.publish).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { description: 'returns unclear', result: 'unclear' },
+    { description: 'throws', result: 'throw' },
+  ])(
+    'keeps asynchronous payments SENT_TO_BILLER when the gateway $description',
+    async ({ result }) => {
+      const dependencies = createDependencies();
+      const { service, tx, gateway, wallet } = dependencies;
+      prepareGatewayAttempt(dependencies, {
+        protocol: BillerProtocol.REST_JSON_ASYNC,
+        isAsynchronous: true,
+      });
+      if (result === 'unclear') {
+        gateway.pay.mockResolvedValue({
+          outcome: 'unclear',
+          reason: 'response unavailable',
+        });
+      } else {
+        gateway.pay.mockRejectedValue(new Error('gateway unavailable'));
+      }
+
+      await expect(
+        service.createPayment(input(), CUSTOMER_ID, 'key', NOW),
+      ).resolves.toMatchObject({ state: PaymentState.SENT_TO_BILLER });
+      expect(wallet.confirmHold).not.toHaveBeenCalled();
+      expect(wallet.releaseHold).not.toHaveBeenCalled();
+      expect(tx.paymentTransition.create).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ toState: PaymentState.UNKNOWN }),
+        }),
+      );
+    },
+  );
+
+  it.each([
+    BillerProtocol.REST_JSON,
+    BillerProtocol.SOAP_XML,
+  ])(
+    'still marks synchronous billers UNKNOWN when the gateway exceeds 10 seconds (%s)',
+    async (protocol) => {
+      const dependencies = createDependencies();
+      const { service, tx, gateway, wallet } = dependencies;
+      prepareGatewayAttempt(dependencies, {
+        protocol,
+        isAsynchronous: false,
+      });
+      tx.payment.findUnique.mockResolvedValue(
+        payment({ state: PaymentState.UNKNOWN }),
+      );
+      gateway.pay.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve({ outcome: 'confirmed' }), 12_000);
+          }),
+      );
+
+      jest.useFakeTimers();
+      try {
+        const paymentPromise = service.createPayment(
+          input(),
+          CUSTOMER_ID,
+          'key',
+          NOW,
+        );
+        await jest.advanceTimersByTimeAsync(0);
+        expect(gateway.pay).toHaveBeenCalled();
+        await jest.advanceTimersByTimeAsync(12_000);
+
+        await expect(paymentPromise).resolves.toMatchObject({
+          state: PaymentState.UNKNOWN,
+        });
+      } finally {
+        jest.clearAllTimers();
+        jest.useRealTimers();
+      }
+
+      expect(wallet.confirmHold).not.toHaveBeenCalled();
+      expect(wallet.releaseHold).not.toHaveBeenCalled();
+    },
+  );
 
   it('confirms a hold and completes in the same transaction', async () => {
     const { service, tx, fraudHold, feeCalculator, configuration, gateway, wallet } =
