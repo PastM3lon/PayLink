@@ -1,10 +1,21 @@
+# PayLink
+
+PayLink is a bill-payment and wallet backend (NestJS, Prisma, MySQL, Redis).
+Customers pay utility bills from a digital wallet, and every money movement is
+recorded in a ledger and an audit log.
+
 ## Run with Docker
 
-Prerequisite: Docker with Docker Compose.
+Prerequisites: Git and Docker with Docker Compose (Docker Desktop must show
+"Engine running").
 
 ```bash
-docker compose up --build
+git clone https://github.com/PastM3lon/PayLink.git
+cd PayLink && docker compose up --build
 ```
+
+The first start takes a few minutes. It is ready when the log shows
+`PayLink is running on port 3000`. No `.env` file is needed.
 
 Check it works:
 
@@ -36,6 +47,32 @@ Fee rules are read from the `fee.*` configuration settings, and promotions are
 read from the Promotion table. Configuration updates apply to the next fee
 calculation; promotion dates are inclusive in the configured system time zone.
 
+
+## What starts
+
+| Container | Role | Port |
+|---|---|---|
+| `app` | REST API | 3000 |
+| `notifications-worker` | Sends SMS and retries failed ones | none |
+| `db` | MySQL 8.4 | 3306 |
+| `redis` | Queue between the API and the worker | 6379 |
+| `migrate`, `seed` | Run once: create tables and demo data, then exit | none |
+
+## Tests
+
+The integration tests need a real MySQL and Redis:
+
+```bash
+docker compose up -d db redis
+npm ci
+npx prisma migrate deploy
+npm test -- --runInBand
+```
+
+Always use `--runInBand`: the tests share one database, and running them in
+parallel causes MySQL deadlocks that are not real failures.
+
+
 ## Run checks locally
 
 Prerequisite: Node.js 24.
@@ -47,9 +84,32 @@ npm run build
 npm test
 ```
 
+## Pipeline
+
+`.github/workflows/ci.yml` runs lint, build, tests, coverage and a Docker build
+on every push, and deploys to a self-hosted runner on `main` with a health check
+and rollback. See `docs/pipeline.md`.
+
 ## Layout
 
 - `src/` application code (NestJS modules)
 - `prisma/` Prisma schema and `migrations/` (tables are added in Phase 2)
 - `docs/` requirements, design, prompt log
 - `.github/workflows/ci.yml` pipeline: install, lint, build, test on every push
+
+## Documentation
+
+- Requirements: `docs/requirements.md`
+- Design diagrams: `docs/design/`
+- Architecture decisions: `docs/adr/`
+- Quality analysis: `docs/architecture-quality-analysis.md`
+- Prompt log (AI use): `docs/prompt-log.md`
+
+## Troubleshooting
+
+- **`500 Internal Server Error ... dockerDesktopLinuxEngine`**: Docker Desktop's
+  engine is not running. Open Docker Desktop and wait for "Engine running". If it
+  stays down, quit it, run `wsl --shutdown` in an administrator PowerShell, start
+  it again, and restart the computer if needed.
+- **A port (3000, 3306 or 6379) is already in use**: run `docker compose down`.
+- **Tests fail with "write conflict or a deadlock"**: use `npm test -- --runInBand`.
