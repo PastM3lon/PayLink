@@ -1,10 +1,12 @@
 export { BillerIntegrationModule } from './biller-integration.module';
+export { BillerGatewayAdapter } from './biller-gateway.adapter';
 export { BillerIntegration } from './biller-integration.service';
 export { BillerAdapterFactory } from './biller-adapter.factory';
 export { ElectroCoAdapter } from './electroco.adapter';
 export { AquaCoAdapter } from './aquaco.adapter';
 export { TopUpNetAdapter } from './topupnet.adapter';
 export { TopUpNetCallbackController } from './topupnet-callback.controller';
+export { TopUpNetCallbackModule } from './topupnet-callback.module';
 export { TopUpNetCallbackService } from './topupnet-callback.service';
 export { BillerStatusQueryAdapter } from './biller-status-query.adapter';
 export { TopUpNetCallbackDto, TopUpNetCallbackStatus } from './topupnet-callback.dto';

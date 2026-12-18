@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BillerCallbackOutcome } from '@prisma/client';
 import { DomainError } from '../../shared/domain-error';
-import { PaymentFlowService } from '../payment-processing';
+import { PaymentFlowService } from '../payment-processing/payment-flow.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TopUpNetCallbackDto, TopUpNetCallbackStatus } from './topupnet-callback.dto';
 
