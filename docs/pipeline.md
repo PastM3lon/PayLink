@@ -72,9 +72,9 @@ docker compose up -d --no-build app notifications-worker
 
 ## Known limitations
 
-- Compose starts all three mock billers, and the app is configured to use
-  them. It does not start the Unknown-payment retry runner or a Reconciliation
-  worker.
+- Compose starts all three mock billers and configures the app to use them;
+  integration tests exercise mock-backed biller flows. It does not start the
+  Unknown-payment retry runner or a Reconciliation worker.
 - Payment orchestration and the biller gateway adapter are implemented and
   wired. Fee strategies are implemented. Reconciliation currently has
   comparison/service logic and tests, but no database adapter, settlement-file
