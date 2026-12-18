@@ -534,7 +534,11 @@ describe('Biller Integration Adapters, Factory, and Facade', () => {
       };
 
       const configuration = {
-        getDuration: jest.fn().mockResolvedValue(10),
+        getDuration: jest.fn((key: string) =>
+          Promise.resolve(
+            key === 'biller.topupnet_transport_timeout_seconds' ? 60 : 10,
+          ),
+        ),
       } as unknown as ConfigurationService;
 
       const factory = {
@@ -573,6 +577,40 @@ describe('Biller Integration Adapters, Factory, and Facade', () => {
         currency: 'EGP',
         baseUrl: 'http://electroco.local',
         timeoutMs: 10_000,
+      });
+
+      await facade.pay({
+        protocol: BillerProtocol.SOAP_XML,
+        paymentReference: 'PAY-2',
+        billInput: { accountNumber: 'AQUA-1' },
+        amount: new Decimal('350.00'),
+        currency: 'EGP',
+        baseUrl: 'http://aquaco.local',
+      });
+      expect(mockAdapter.pay).toHaveBeenLastCalledWith({
+        paymentReference: 'PAY-2',
+        billInput: { accountNumber: 'AQUA-1' },
+        amount: new Decimal('350.00'),
+        currency: 'EGP',
+        baseUrl: 'http://aquaco.local',
+        timeoutMs: 10_000,
+      });
+
+      await facade.pay({
+        protocol: BillerProtocol.REST_JSON_ASYNC,
+        paymentReference: 'PAY-TOP-1',
+        billInput: { phoneNumber: '01012345678' },
+        amount: new Decimal('50.00'),
+        currency: 'EGP',
+        baseUrl: 'http://topupnet.local',
+      });
+      expect(mockAdapter.pay).toHaveBeenLastCalledWith({
+        paymentReference: 'PAY-TOP-1',
+        billInput: { phoneNumber: '01012345678' },
+        amount: new Decimal('50.00'),
+        currency: 'EGP',
+        baseUrl: 'http://topupnet.local',
+        timeoutMs: 60_000,
       });
 
       await facade.queryStatus({
