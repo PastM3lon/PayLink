@@ -21,7 +21,7 @@ import {
   createTestLedgerEntry,
   resetTestDatabase,
 } from '../../../test/paylink.fixtures';
-import { FakeBillerGateway } from './biller-gateway';
+import { BILLER_GATEWAY, FakeBillerGateway } from './biller-gateway';
 
 const INITIAL_BALANCE = '1000.00';
 const BILL_AMOUNT = '100.00';
@@ -48,17 +48,19 @@ describe('POST /payments idempotency (MySQL)', () => {
   jest.setTimeout(60_000);
 
   beforeAll(async () => {
+    gateway = new FakeBillerGateway();
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideProvider(NOTIFICATION_OBSERVER)
       .useValue({ handle: jest.fn().mockResolvedValue(undefined) })
+      .overrideProvider(BILLER_GATEWAY)
+      .useValue(gateway)
       .compile();
     app = moduleRef.createNestApplication();
     await app.init();
     prisma = app.get(PrismaService);
     configuration = app.get(ConfigurationService);
-    gateway = app.get(FakeBillerGateway);
   });
 
   beforeEach(async () => {

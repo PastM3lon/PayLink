@@ -10,6 +10,8 @@ import type { BillerAdapter } from './biller-adapter.interface';
 import { BillerIntegration } from './biller-integration.service';
 import { ElectroCoAdapter } from './electroco.adapter';
 import { TopUpNetAdapter } from './topupnet.adapter';
+import { TopUpNetCallbackService } from './topupnet-callback.service';
+import { TopUpNetCallbackStatus } from './topupnet-callback.dto';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { createElectroCoServer } = require('../../../mock-billers/electroco');
@@ -584,5 +586,328 @@ describe('Biller Integration Adapters, Factory, and Facade', () => {
         timeoutMs: 10_000,
       });
     });
+  });
+});
+
+describe('TopUpNetCallbackService', () => {
+  const mockPrisma = {
+    billerCallback: {
+      findFirst: jest.fn(),
+      create: jest.fn().mockResolvedValue({ id: 'callback-1' }),
+    },
+    payment: {
+      findUnique: jest.fn(),
+    },
+    billerResponseLog: {
+      create: jest.fn().mockResolvedValue({}),
+    },
+  };
+
+  const mockPaymentFlow = {
+    processBillerCallback: jest.fn(),
+  };
+
+  let service: TopUpNetCallbackService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    // Reset the create mock to return a default value
+    mockPrisma.billerCallback.create.mockResolvedValue({ id: 'callback-1' });
+    mockPrisma.billerResponseLog.create.mockResolvedValue({});
+    service = new TopUpNetCallbackService(
+      mockPrisma as never,
+      mockPaymentFlow as never,
+    );
+  });
+
+  const baseDto = {
+    eventId: 'evt-123',
+    paymentReference: 'PAY-TOP-1',
+    billerReference: 'TOP-ABC123',
+    status: TopUpNetCallbackStatus.COMPLETED,
+    code: null,
+    message: 'Top-up completed successfully',
+    occurredAt: '2026-12-18T10:30:00.000Z',
+  };
+
+  const now = new Date('2026-12-18T10:30:00.000Z');
+
+  it('ignores duplicate eventId and logs as IGNORED', async () => {
+    mockPrisma.billerCallback.findFirst.mockResolvedValue({
+      id: 'existing-callback-id',
+      paymentId: 'payment-1',
+      paymentReference: 'PAY-TOP-1',
+      result: 'evt-123',
+    });
+
+    const result = await service.handleCallback(baseDto, now);
+
+    expect(result.outcome).toBe('IGNORED');
+    expect(result.ignoreReason).toBe('Duplicate eventId');
+    expect(result.applied).toBe(false);
+    expect(mockPrisma.billerCallback.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          outcome: 'IGNORED',
+          ignoreReason: 'Duplicate eventId',
+        }),
+      }),
+    );
+  });
+
+  it('ignores callback for unknown paymentReference and logs as IGNORED', async () => {
+    mockPrisma.billerCallback.findFirst.mockResolvedValue(null);
+    mockPrisma.payment.findUnique.mockResolvedValue(null);
+
+    const result = await service.handleCallback(baseDto, now);
+
+    expect(result.outcome).toBe('IGNORED');
+    expect(result.ignoreReason).toBe('Unknown paymentReference');
+    expect(result.applied).toBe(false);
+    expect(mockPrisma.billerCallback.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          paymentId: null,
+          outcome: 'IGNORED',
+          ignoreReason: 'Unknown paymentReference',
+        }),
+      }),
+    );
+  });
+
+  it('ignores callback for already COMPLETED payment and logs as IGNORED', async () => {
+    mockPrisma.billerCallback.findFirst.mockResolvedValue(null);
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-1',
+      reference: 'PAY-TOP-1',
+      state: 'COMPLETED',
+    });
+
+    const result = await service.handleCallback(baseDto, now);
+
+    expect(result.outcome).toBe('IGNORED');
+    expect(result.ignoreReason).toBe('Payment already in COMPLETED state');
+    expect(result.paymentState).toBe('COMPLETED');
+    expect(result.applied).toBe(false);
+  });
+
+  it('ignores callback for FAILED payment and logs as IGNORED', async () => {
+    mockPrisma.billerCallback.findFirst.mockResolvedValue(null);
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-1',
+      reference: 'PAY-TOP-1',
+      state: 'FAILED',
+    });
+
+    const result = await service.handleCallback(baseDto, now);
+
+    expect(result.outcome).toBe('IGNORED');
+    expect(result.ignoreReason).toBe('Payment already in FAILED state');
+    expect(result.paymentState).toBe('FAILED');
+    expect(result.applied).toBe(false);
+  });
+
+  it('ignores callback for REFUNDED payment and logs as IGNORED', async () => {
+    mockPrisma.billerCallback.findFirst.mockResolvedValue(null);
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-1',
+      reference: 'PAY-TOP-1',
+      state: 'REFUNDED',
+    });
+
+    const result = await service.handleCallback(baseDto, now);
+
+    expect(result.outcome).toBe('IGNORED');
+    expect(result.ignoreReason).toBe('Payment already in REFUNDED state');
+    expect(result.paymentState).toBe('REFUNDED');
+    expect(result.applied).toBe(false);
+  });
+
+  it('ignores callback for REJECTED payment and logs as IGNORED', async () => {
+    mockPrisma.billerCallback.findFirst.mockResolvedValue(null);
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-1',
+      reference: 'PAY-TOP-1',
+      state: 'REJECTED',
+    });
+
+    const result = await service.handleCallback(baseDto, now);
+
+    expect(result.outcome).toBe('IGNORED');
+    expect(result.ignoreReason).toBe('Payment already in REJECTED state');
+    expect(result.paymentState).toBe('REJECTED');
+    expect(result.applied).toBe(false);
+  });
+
+  it('ignores callback for FUNDS_HELD payment and logs as IGNORED', async () => {
+    mockPrisma.billerCallback.findFirst.mockResolvedValue(null);
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-1',
+      reference: 'PAY-TOP-1',
+      state: 'FUNDS_HELD',
+    });
+
+    const result = await service.handleCallback(baseDto, now);
+
+    expect(result.outcome).toBe('IGNORED');
+    expect(result.ignoreReason).toBe('Payment not yet sent to biller (FUNDS_HELD)');
+    expect(result.paymentState).toBe('FUNDS_HELD');
+    expect(result.applied).toBe(false);
+  });
+
+  it('ignores callback for INITIATED payment and logs as IGNORED', async () => {
+    mockPrisma.billerCallback.findFirst.mockResolvedValue(null);
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-1',
+      reference: 'PAY-TOP-1',
+      state: 'INITIATED',
+    });
+
+    const result = await service.handleCallback(baseDto, now);
+
+    expect(result.outcome).toBe('IGNORED');
+    expect(result.ignoreReason).toBe('Callback not applicable for state INITIATED');
+    expect(result.paymentState).toBe('INITIATED');
+    expect(result.applied).toBe(false);
+  });
+
+  it('applies COMPLETED callback for SENT_TO_BILLER payment', async () => {
+    mockPrisma.billerCallback.findFirst.mockResolvedValue(null);
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-1',
+      reference: 'PAY-TOP-1',
+      state: 'SENT_TO_BILLER',
+    });
+    mockPaymentFlow.processBillerCallback.mockResolvedValue({
+      applied: true,
+      paymentState: 'COMPLETED',
+    });
+    mockPrisma.billerCallback.create.mockResolvedValue({
+      id: 'callback-1',
+      paymentId: 'payment-1',
+      paymentReference: 'PAY-TOP-1',
+      result: 'evt-123',
+      outcome: 'APPLIED',
+      ignoreReason: null,
+      receivedAt: now,
+    });
+
+    const result = await service.handleCallback(baseDto, now);
+
+    expect(result.outcome).toBe('APPLIED');
+    expect(result.applied).toBe(true);
+    expect(result.paymentState).toBe('COMPLETED');
+    expect(mockPaymentFlow.processBillerCallback).toHaveBeenCalledWith(
+      'PAY-TOP-1',
+      'TOP-ABC123',
+      'COMPLETED',
+      'Top-up completed successfully',
+      now,
+    );
+    expect(mockPrisma.billerResponseLog.create).toHaveBeenCalled();
+  });
+
+  it('applies FAILED callback for SENT_TO_BILLER payment', async () => {
+    const failedDto = { ...baseDto, status: TopUpNetCallbackStatus.FAILED, code: 'TOPUP_FAILED', message: 'Top-up failed at TopUpNet' };
+    mockPrisma.billerCallback.findFirst.mockResolvedValue(null);
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-1',
+      reference: 'PAY-TOP-1',
+      state: 'SENT_TO_BILLER',
+    });
+    mockPaymentFlow.processBillerCallback.mockResolvedValue({
+      applied: true,
+      paymentState: 'REFUNDED',
+    });
+    mockPrisma.billerCallback.create.mockResolvedValue({
+      id: 'callback-1',
+      paymentId: 'payment-1',
+      paymentReference: 'PAY-TOP-1',
+      result: 'evt-123',
+      outcome: 'APPLIED',
+      ignoreReason: null,
+      receivedAt: now,
+    });
+
+    const result = await service.handleCallback(failedDto, now);
+
+    expect(result.outcome).toBe('APPLIED');
+    expect(result.applied).toBe(true);
+    expect(result.paymentState).toBe('REFUNDED');
+    expect(mockPaymentFlow.processBillerCallback).toHaveBeenCalledWith(
+      'PAY-TOP-1',
+      'TOP-ABC123',
+      'FAILED',
+      'Top-up failed at TopUpNet',
+      now,
+    );
+  });
+
+  it('logs callback to BillerResponseLog', async () => {
+    mockPrisma.billerCallback.findFirst.mockResolvedValue(null);
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-1',
+      reference: 'PAY-TOP-1',
+      state: 'SENT_TO_BILLER',
+    });
+    mockPaymentFlow.processBillerCallback.mockResolvedValue({
+      applied: true,
+      paymentState: 'COMPLETED',
+    });
+    mockPrisma.billerCallback.create.mockResolvedValue({
+      id: 'callback-1',
+    });
+
+    await service.handleCallback(baseDto, now);
+
+    expect(mockPrisma.billerResponseLog.create).toHaveBeenCalledWith({
+      data: {
+        paymentId: 'payment-1',
+        callType: 'PAYMENT',
+        attemptNumber: 1,
+        request: JSON.stringify(baseDto),
+        response: JSON.stringify({ applied: true, paymentState: 'COMPLETED' }),
+        receivedAt: now,
+      },
+    });
+  });
+
+  it('hard case #6: duplicate success callback is ignored and logged', async () => {
+    // First callback - applied
+    mockPrisma.billerCallback.findFirst.mockResolvedValueOnce(null);
+    mockPrisma.payment.findUnique.mockResolvedValueOnce({
+      id: 'payment-1',
+      reference: 'PAY-TOP-1',
+      state: 'SENT_TO_BILLER',
+    });
+    mockPaymentFlow.processBillerCallback.mockResolvedValueOnce({
+      applied: true,
+      paymentState: 'COMPLETED',
+    });
+    mockPrisma.billerCallback.create.mockResolvedValueOnce({
+      id: 'callback-1',
+      outcome: 'APPLIED',
+    });
+
+    const firstResult = await service.handleCallback(baseDto, now);
+    expect(firstResult.applied).toBe(true);
+    expect(firstResult.outcome).toBe('APPLIED');
+
+    // Second callback with same eventId - should be ignored
+    mockPrisma.billerCallback.findFirst.mockResolvedValueOnce({
+      id: 'callback-1',
+      paymentId: 'payment-1',
+      paymentReference: 'PAY-TOP-1',
+      result: 'evt-123',
+    });
+    mockPrisma.billerCallback.create.mockResolvedValueOnce({
+      id: 'callback-2',
+      outcome: 'IGNORED',
+    });
+
+    const secondResult = await service.handleCallback(baseDto, now);
+    expect(secondResult.applied).toBe(false);
+    expect(secondResult.outcome).toBe('IGNORED');
+    expect(secondResult.ignoreReason).toBe('Duplicate eventId');
   });
 });
