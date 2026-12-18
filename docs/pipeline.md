@@ -17,7 +17,7 @@ checks, so the integration tests run against real infrastructure.
 | Build | `npm run build` (generates the Prisma client and compiles TypeScript) |
 | Test | `npm test -- --runInBand`: unit and integration tests, one file at a time because they share one database |
 | Coverage (domain logic) | `npm run test:coverage:domain` |
-| Upload coverage report | Saves the coverage summary as the `domain-coverage` artifact |
+| Upload coverage report | Uploads `docs/evidence/domain-coverage` as the `domain-coverage` artifact (`if: always()`, 14-day retention) |
 | Build Docker image | Builds the image to prove the Dockerfile works |
 
 Note: the pipeline applies migrations but does not seed. Integration tests
@@ -41,15 +41,17 @@ team machine that has Docker, because the stack is deployed locally.
 
 Manual rollback, from the project folder:
 
-```
+```bash
 docker tag paylink-app:previous paylink-app:latest
 docker compose up -d --no-build app notifications-worker
 ```
 
 ## Evidence
 
-- Coverage baseline: 86.74 % of lines on the collected domain files
-  (target 70 %), reported on every run as an artifact.
+- Domain coverage artifact: `domain-coverage` (from `docs/evidence/domain-coverage`),
+  uploaded on every run (target >= 70% line coverage on domain logic).
+- Baseline reference: see `docs/evidence/domain-coverage-baseline/coverage-summary.json`
+  for historical comparison rather than current run output.
 - Branch protection on `main`, changes through pull requests with a review.
 
 ## Known limitations
@@ -57,7 +59,7 @@ docker compose up -d --no-build app notifications-worker
 - The deploy job needs a registered self-hosted runner. At the time of writing
   no runner is registered (the repository owner is arranging it), so the job
   waits in the queue and has not run yet. The rollback was not exercised either.
-- The 70 % coverage target is reported, not enforced: the pipeline does not
+- The 70% coverage target is reported, not enforced: the pipeline does not
   fail below it yet.
 - Rollback restores the previous image but does not undo database migrations.
 - Images are built but not pushed to a registry, so a rollback works only on
